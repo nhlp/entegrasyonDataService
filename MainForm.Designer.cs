@@ -267,6 +267,7 @@ namespace NebimToUlustransIntegrator
             this.grpParamsAuto.Controls.Add(this.nudInterval);
             this.grpParamsAuto.Controls.Add(this.lblInterval);
             this.grpParamsAuto.Controls.Add(this.chkAutoTimer);
+            this.grpParamsAuto.Controls.Add(this.btnClearLog);
             this.grpParamsAuto.Dock = System.Windows.Forms.DockStyle.Top;
             this.grpParamsAuto.Location = new System.Drawing.Point(5, 5);
             this.grpParamsAuto.Name = "grpParamsAuto";
@@ -446,10 +447,10 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.pnlOperations.Size = new System.Drawing.Size(1016, 138);
             this.pnlOperations.AutoScroll = true;
             // 
-            // btnClearLog (Konumu: 4. butonun tam alt hizası)
             // 
-            this.btnClearLog.Location = new System.Drawing.Point(635, 80);
-           
+            // btnClearLog
+            // 
+            this.btnClearLog.Location = new System.Drawing.Point(900, 20);
             this.btnClearLog.Name = "btnClearLog";
             this.btnClearLog.Size = new System.Drawing.Size(100, 35);
             this.btnClearLog.TabIndex = 1;

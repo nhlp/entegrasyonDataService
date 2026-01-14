@@ -267,7 +267,8 @@ namespace NebimToUlustransIntegrator
                      return;
                 }
 
-                XDocument doc = XDocument.Parse(response);
+                // Re-parsing is not needed, 'doc' is already parsed at line 260
+
                 var deliveryList = doc.Descendants().Where(x => x.Name.LocalName == "OutboundDelivery");
                 int count = deliveryList.Count();
                 Logger.Log($"Found {count} Outbound Delivery root records.", Logger.LogType.Info);

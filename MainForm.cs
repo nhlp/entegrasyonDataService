@@ -116,6 +116,10 @@ namespace NebimToUlustransIntegrator
                    }
                };
             }
+
+            // Ensure pnlOperations captures focus for scrolling
+            pnlOperations.MouseEnter += (s, e) => { pnlOperations.Focus(); };
+
         }
 
         private void LoadSettings()
@@ -213,9 +217,8 @@ namespace NebimToUlustransIntegrator
                 });
             }
 
-            // Clear Log Butonunu Panele ekle
-            btnClearLog.Margin = new Padding(10, 32, 10, 10); // Align with buttons inside GroupBoxes
-            pnlOperations.Controls.Add(btnClearLog);
+            // Clear Log button is now in Designer
+
         }
 
         private void AddOpButton(string title, int index, Func<bool, System.Threading.Tasks.Task> action)
