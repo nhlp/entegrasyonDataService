@@ -1,0 +1,12 @@
+secrets.json
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.log
+tmp/
+*.tlog
+*.cache
+*.pdb
+*.lock

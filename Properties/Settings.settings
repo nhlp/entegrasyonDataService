@@ -1,0 +1,33 @@
+<?xml version='1.0' encoding='utf-8'?>
+<SettingsFile xmlns="http://schemas.microsoft.com/VisualStudio/2004/01/settings" CurrentProfile="(Default)" GeneratedClassNamespace="NebimToUlustransIntegrator.Properties" GeneratedClassName="Settings">
+  <Profiles />
+  <Settings>
+    <Setting Name="SqlConnectionString" Type="System.String" Scope="User">
+      <Value Profile="(Default)">Server=localhost;Database=EFSI_V3;User Id=sa;Password=YOUR_DB_PASSWORD;TrustServerCertificate=True;</Value>
+    </Setting>
+    <Setting Name="CompanyCode" Type="System.String" Scope="User">
+      <Value Profile="(Default)">01</Value>
+    </Setting>
+    <Setting Name="ApiUrl" Type="System.String" Scope="User">
+      <Value Profile="(Default)">http://195.142.120.171:8080/AxataServicePool.svc?singleWsdl</Value>
+    </Setting>
+    <Setting Name="ApiUrlExt" Type="System.String" Scope="User">
+      <Value Profile="(Default)">http://195.142.120.171:8080/AxataServicePoolEXT.svc?singleWsdl</Value>
+    </Setting>
+    <Setting Name="ApiUsername" Type="System.String" Scope="User">
+      <Value Profile="(Default)">YOUR_USERNAME</Value>
+    </Setting>
+    <Setting Name="ApiPassword" Type="System.String" Scope="User">
+      <Value Profile="(Default)">YOUR_PASSWORD</Value>
+    </Setting>
+    <Setting Name="WarehouseCodes" Type="System.String" Scope="User">
+      <Value Profile="(Default)" />
+    </Setting>
+    <Setting Name="LastNHours" Type="System.Int32" Scope="User">
+      <Value Profile="(Default)">1</Value>
+    </Setting>
+    <Setting Name="LastNDays" Type="System.Int32" Scope="User">
+      <Value Profile="(Default)">7</Value>
+    </Setting>
+  </Settings>
+</SettingsFile>

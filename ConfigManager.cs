@@ -1,0 +1,80 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using NebimToUlustransIntegrator.Properties;
+
+namespace NebimToUlustransIntegrator
+{
+    public class AppConfig
+    {
+        public string ApiUrl { get; set; }
+        public string ApiUrlExt { get; set; }
+        public string ApiUsername { get; set; }
+        public string ApiPassword { get; set; }
+        public string SqlConnectionString { get; set; }
+        public string CompanyCode { get; set; }
+        public string WarehouseCodes { get; set; }
+        public int LastNHours { get; set; }
+        public int LastNDays { get; set; }
+    }
+
+    public static class ConfigManager
+    {
+        private static AppConfig _instance;
+
+        public static AppConfig Instance
+        {
+            get
+            {
+                if (_instance == null)
+                {
+                    LoadConfig();
+                }
+                return _instance;
+            }
+        }
+
+        public static void LoadConfig()
+        {
+            string secretsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "secrets.json");
+            
+            // Try to look two levels up if debugging in VS (bin/Debug/...)
+            if (!File.Exists(secretsPath))
+            {
+                 string devPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\..\\..\\secrets.json");
+                 if (File.Exists(devPath)) secretsPath = devPath;
+            }
+
+            if (File.Exists(secretsPath))
+            {
+                try
+                {
+                    string json = File.ReadAllText(secretsPath);
+                    _instance = JsonSerializer.Deserialize<AppConfig>(json);
+                }
+                catch (Exception ex)
+                {
+                    // Fallback to defaults or throw
+                    System.Windows.Forms.MessageBox.Show($"Error loading secrets.json: {ex.Message}");
+                }
+            }
+
+            if (_instance == null)
+            {
+                // Fallback to Settings.Settings (Legacy support if secrets.json missing)
+                _instance = new AppConfig
+                {
+                    ApiUrl = Settings.Default.ApiUrl,
+                    ApiUrlExt = Settings.Default.ApiUrlExt,
+                    ApiUsername = Settings.Default.ApiUsername,
+                    ApiPassword = Settings.Default.ApiPassword,
+                    SqlConnectionString = Settings.Default.SqlConnectionString,
+                    CompanyCode = Settings.Default.CompanyCode,
+                    WarehouseCodes = Settings.Default.WarehouseCodes,
+                    LastNHours = Settings.Default.LastNHours,
+                    LastNDays = Settings.Default.LastNDays
+                };
+            }
+        }
+    }
+}
