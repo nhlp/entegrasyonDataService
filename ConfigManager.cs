@@ -16,6 +16,8 @@ namespace NebimToUlustransIntegrator
         public string WarehouseCodes { get; set; }
         public int LastNHours { get; set; }
         public int LastNDays { get; set; }
+        public int BatchSize { get; set; } = 5000; // Default batch size for API limit (max 10000)
+        public string NebimIntegratorUrl { get; set; } = "http://localhost:1923"; // Default
     }
 
     public static class ConfigManager
@@ -34,7 +36,7 @@ namespace NebimToUlustransIntegrator
             }
         }
 
-        public static void LoadConfig()
+        private static string GetSecretsPath()
         {
             string secretsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "secrets.json");
             
@@ -42,8 +44,14 @@ namespace NebimToUlustransIntegrator
             if (!File.Exists(secretsPath))
             {
                  string devPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..\\..\\..\\secrets.json");
-                 if (File.Exists(devPath)) secretsPath = devPath;
+                 if (File.Exists(devPath)) return devPath;
             }
+            return secretsPath;
+        }
+
+        public static void LoadConfig()
+        {
+            string secretsPath = GetSecretsPath();
 
             if (File.Exists(secretsPath))
             {
@@ -71,9 +79,27 @@ namespace NebimToUlustransIntegrator
                     SqlConnectionString = Settings.Default.SqlConnectionString,
                     CompanyCode = Settings.Default.CompanyCode,
                     WarehouseCodes = Settings.Default.WarehouseCodes,
-                    LastNHours = Settings.Default.LastNHours,
-                    LastNDays = Settings.Default.LastNDays
+                    LastNHours = Settings.Default.LastNHours, // One assignment
+                    LastNDays = Settings.Default.LastNDays,
+                    NebimIntegratorUrl = "http://localhost:1923" // Default fallback
                 };
+            }
+        }
+
+        public static void SaveConfig()
+        {
+            if (_instance == null) return;
+
+            try
+            {
+                string secretsPath = GetSecretsPath();
+                var options = new JsonSerializerOptions { WriteIndented = true };
+                string json = JsonSerializer.Serialize(_instance, options);
+                File.WriteAllText(secretsPath, json);
+            }
+            catch (Exception ex)
+            {
+                System.Windows.Forms.MessageBox.Show($"Error saving secrets.json: {ex.Message}");
             }
         }
     }

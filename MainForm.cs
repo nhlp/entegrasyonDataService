@@ -128,15 +128,23 @@ namespace NebimToUlustransIntegrator
             txtApiUrl.Text = ConfigManager.Instance.ApiUrl;
             txtApiUser.Text = ConfigManager.Instance.ApiUsername;
             txtApiPass.Text = ConfigManager.Instance.ApiPassword;
-            txtWarehouse.Text = ConfigManager.Instance.WarehouseCodes;
-            nudHours.Value = ConfigManager.Instance.LastNHours > 0 ? ConfigManager.Instance.LastNHours : 100;
-            nudHoursManual.Value = nudHours.Value;
-            txtWarehouseManual.Text = ConfigManager.Instance.WarehouseCodes;
+            
+            // Always use default values (ignore config)
+            
+            // Hours: Always 100
+            nudHours.Value = 100;
+            nudHoursManual.Value = 100;
+            
+            // Warehouse: Always "5"
+            txtWarehouse.Text = "5";
+            txtWarehouseManual.Text = "5";
 
-            nudDays.Value = ConfigManager.Instance.LastNDays > 0 ? ConfigManager.Instance.LastNDays : 7;
-            nudDaysManual.Value = nudDays.Value;
+            // Days: Always 15
+            nudDays.Value = 15;
+            nudDaysManual.Value = 15;
 
-            txtCompanyManual.Text = ConfigManager.Instance.CompanyCode;
+            // Company: Always "EF"
+            txtCompanyManual.Text = "EF";
             
             // Default 60 if 0
             // TimerInterval is not in ConfigManager (it is purely UI setting), so keep Settings.Default
@@ -167,6 +175,9 @@ namespace NebimToUlustransIntegrator
             ConfigManager.Instance.LastNHours = (int)nudHours.Value;
             ConfigManager.Instance.LastNDays = (int)nudDays.Value;
 
+            // Save to secrets.json for persistence across restarts
+            ConfigManager.SaveConfig();
+
             Logger.Log("Settings Saved.", Logger.LogType.Success);
         }
 
@@ -182,14 +193,16 @@ namespace NebimToUlustransIntegrator
             // İşlemleri tanımla
             var ops = new[]
             {
-                new { Title = "1. Firm Master", Table = "ENT002", Method = "addFirmMaster", Data = new Func<int, object>(h => new DataService().GetFirmMasterTable(h)) },
+                new { Title = "1. Firm Master", Table = "ENT002", Method = "addFirmMaster", Data = (Func<int, object>?) (h => new DataService().GetFirmMasterTable(h)) },
                 new { Title = "2. Firm Address", Table = "ENT002_ADR", Method = "addFirmAddress", Data = new Func<int, object>(h => new DataService().GetFirmAddressTable(h)) },
                 new { Title = "3. Product Master", Table = "ENT004", Method = "addSKUMaster", Data = new Func<int, object>(h => new DataService().GetProductTable(h)) },
                 new { Title = "4. Product Barcode", Table = "ENT003", Method = "addSKUBarcode", Data = new Func<int, object>(h => new DataService().GetBarcodeTable(h)) },
                 new { Title = "5. Product Prop", Table = "ENT004_PROP", Method = "addSKUProp", Data = new Func<int, object>(h => new DataService().GetProductPropTable(h)) },
-                new { Title = "6. Product Tree", Table = "ENT004PL", Method = "addSKUProductTree", Data = new Func<int, object>(h => new DataService().GetProductTreeTable(h)) },
-                new { Title = "7. Inbound Order", Table = "", Method = "addInboundOrder", Data = (Func<int, object>)null }, // XML Özel
-                new { Title = "8. Outbound Order", Table = "", Method = "addOutboundOrder", Data = (Func<int, object>)null }, // XML Özel
+                new { Title = "6. Product Tree", Table = "ENT022", Method = "addSKUProductTree", Data = new Func<int, object>(h => new DataService().GetProductTreeTable(h)) },
+                new { Title = "7. Inbound Order", Table = "", Method = "addInboundOrder", Data = (Func<int, object>?)null }, // XML Özel
+                new { Title = "8. Outbound Order", Table = "", Method = "addOutboundOrder", Data = (Func<int, object>?)null }, // XML Özel
+                new { Title = "9. Outbound Nebim Integration", Table = "", Method = "nebimIntegration", Data = (Func<int, object>?)null },
+                new { Title = "10. Inbound Nebim Integration", Table = "", Method = "nebimInboundIntegration", Data = (Func<int, object>?)null }
             };
 
             for (int i = 0; i < ops.Length; i++)
@@ -204,10 +217,63 @@ namespace NebimToUlustransIntegrator
                         int days = Math.Max(1, (int)nudDaysManual.Value);
                         await _manager.RunSingleXmlOperationAsync(op.Title, () => new DataService().GetInboundOrderXml(days, txtWarehouseManual.Text), op.Method, preview);
                     }
-                    else if (op.Method == "addOutboundOrder") // Outbound
+                    else if (op.Method == "addOutboundOrder") // Outbound - Each order sent as SEPARATE SOAP request
                     {
                         int days = Math.Max(1, (int)nudDaysManual.Value);
-                        await _manager.RunSingleXmlOperationAsync(op.Title, () => new DataService().GetOutboundOrderXml(days, txtWarehouseManual.Text), op.Method, preview);
+                        if (preview)
+                        {
+                            // For preview, still use old method to show combined XML
+                            await _manager.RunSingleXmlOperationAsync(op.Title + " (Preview)", () => new DataService().GetOutboundOrderXml(days, txtWarehouseManual.Text), op.Method, preview);
+                        }
+                        else
+                        {
+                            // For actual send, use new individual SOAP method
+                            await _manager.RunOutboundOrdersIndividuallyAsync(days, txtWarehouseManual.Text, isAuto: false);
+                        }
+                    }
+                    else if (op.Method == "nebimIntegration")
+                    {
+                         if (preview)
+                         {
+                             // Logic to preview? Maybe just test connection string or dummy check
+                             var service = new InboundIntegrationService();
+                             bool ok = await service.VerifyNebimConnection();
+                             Logger.Log($"Preview/Test Connection: {(ok ? "Success" : "Failed")}", ok ? Logger.LogType.Success : Logger.LogType.Error);
+                         }
+                         else
+                         {
+                             // Logic for Status and Movement from UI
+                             string status = cmbAtfStatus.SelectedItem?.ToString() ?? "";
+                             if (status.Contains("All") || status.Contains("Hepsi")) status = "";
+                             else if (status.Contains("(")) status = status.Substring(0, 1);
+                             
+                             string mov = txtMovementManual?.Text.Trim() ?? "WMS_to_Host";
+                             int days = (int)Math.Max(1, nudDaysManual.Value);
+
+                             var service = new InboundIntegrationService();
+                             await service.SyncReturnsFromUlustrans(txtAtfCompany.Text, txtAtfWarehouse.Text, status, mov, days);
+                         }
+                    }
+                    else if (op.Method == "nebimInboundIntegration")
+                    {
+                          if (preview)
+                          {
+                              var service = new InboundIntegrationService();
+                              bool ok = await service.VerifyNebimConnection();
+                              Logger.Log($"Preview/Test Connection: {(ok ? "Success" : "Failed")}", ok ? Logger.LogType.Success : Logger.LogType.Error);
+                          }
+                          else
+                          {
+                              string status = cmbAtfStatus.SelectedItem?.ToString() ?? "";
+                              if (status.Contains("All") || status.Contains("Hepsi")) status = "";
+                              else if (status.Contains("(")) status = status.Substring(0, 1);
+                              
+                              string mov = txtMovementManual?.Text.Trim() ?? "WMS_to_Host";
+                              int days = (int)Math.Max(1, nudDaysManual.Value);
+
+                              var service = new InboundIntegrationService();
+                              await service.SyncInboundToNebim(txtAtfCompany.Text, txtAtfWarehouse.Text, status, mov, days);
+                          }
                     }
                     else // Table based
                     {

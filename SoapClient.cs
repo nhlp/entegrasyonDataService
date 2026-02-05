@@ -23,8 +23,15 @@ namespace NebimToUlustransIntegrator
         {
             var sb = new StringBuilder();
             // 1. Header & Namespaces
-            // Added xmlns:sku for SKUMaster and xmlns:xsi for nil attributes
-            sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:tem=\"http://tempuri.org/\" xmlns:axat=\"http://axatawms\" xmlns:mod=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models\" xmlns:sku=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.SKUMaster\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
+            // Updated namespaces as per WSDL requirements + preserving sku/axat
+            sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" ");
+            sb.Append("xmlns:tem=\"http://tempuri.org/\" ");
+            sb.Append("xmlns:axat=\"http://axatawms\" ");
+            sb.Append("xmlns:mod=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models\" "); 
+            sb.Append("xmlns:inb=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.Inbounds\" ");
+            sb.Append("xmlns:out=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.Outbound\" ");
+            sb.Append("xmlns:sku=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.SKUMaster\" "); 
+            sb.Append("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
             sb.Append("<soapenv:Header/>");
             sb.Append("<soapenv:Body>");
 
@@ -66,9 +73,9 @@ namespace NebimToUlustransIntegrator
                     innerTable = "sku:ENT004_PROP";
                     break;
                 case "addSKUProductTree":
-                    listWrapper = "axat:ENT004PL_List";
+                    listWrapper = "axat:ENT022_List";
                     itemWrapper = "";
-                    innerTable = "sku:ENT004PL";
+                    innerTable = "sku:ENT022";
                     break;
                 default:
                     // Fallback to wrapper logic if unknown
@@ -151,14 +158,20 @@ namespace NebimToUlustransIntegrator
         {
              string url = useExtService ? ConfigManager.Instance.ApiUrlExt : ConfigManager.Instance.ApiUrl;
              
-             var sb = new StringBuilder();
-             sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:tem=\"http://tempuri.org/\" xmlns:axat=\"http://axatawms\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">");
-             sb.Append("<soapenv:Header/>");
-             sb.Append("<soapenv:Body>");
-             
+            var sb = new StringBuilder();
+            
              if (methodName == "addInboundOrder")
              {
-                 // Bare Body Structure for InboundOrder (Validated V14)
+                 // Use wms: prefix as per reference image (left side)
+                 // Add xsi back - required for xsi:nil="true" attributes
+                 sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" ");
+                 sb.Append("xmlns:tem=\"http://tempuri.org/\" ");
+                 sb.Append("xmlns:axat=\"http://axatawms\" ");
+                 sb.Append("xmlns:wms=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.Inbounds\" ");
+                 sb.Append("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
+                 sb.Append("<soapenv:Header/>");
+                 sb.Append("<soapenv:Body>");
+                 
                  sb.Append($"<tem:username>{ConfigManager.Instance.ApiUsername}</tem:username>");
                  sb.Append($"<tem:password>{ConfigManager.Instance.ApiPassword}</tem:password>");
                  
@@ -166,9 +179,21 @@ namespace NebimToUlustransIntegrator
                  sb.Append("<axat:InboundOrderList>");
                  sb.Append(xmlPayload);
                  sb.Append("</axat:InboundOrderList>");
+                 
+                 sb.Append("</soapenv:Body>");
+                 sb.Append("</soapenv:Envelope>");
              }
              else if (methodName == "addOutboundOrder")
              {
+                 // Full namespaces for Outbound (keep existing format)
+                 sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" ");
+                 sb.Append("xmlns:tem=\"http://tempuri.org/\" ");
+                 sb.Append("xmlns:axat=\"http://axatawms\" ");
+                 sb.Append("xmlns:wms=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.Outbound\" ");
+                 sb.Append("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
+                 sb.Append("<soapenv:Header/>");
+                 sb.Append("<soapenv:Body>");
+                 
                  // Verified working structure via Test script
                  // Bare Body: Credentials -> List Wrapper -> Payload
                  sb.Append($"<tem:username>{ConfigManager.Instance.ApiUsername}</tem:username>");
@@ -176,29 +201,58 @@ namespace NebimToUlustransIntegrator
                  
                  // Wrapper for the list
                  sb.Append("<axat:OutboundOrderList>");
-                 sb.Append(xmlPayload);
+                 // Remove XML Declaration if present (since it's invalid inside SOAP Body)
+                 // User requires the declaration for file generation/preview, but we must strip it for transport
+                 string sanitizedPayload = xmlPayload.Replace("<?xml version=\"1.0\" encoding=\"utf-8\"?>", "").Trim();
+                 sb.Append(sanitizedPayload);
                  sb.Append("</axat:OutboundOrderList>");
+                 
+                 sb.Append("</soapenv:Body>");
+                 sb.Append("</soapenv:Envelope>");
              }
              else if (methodName == "getInboundATFList" || methodName == "getOutBoundDeliveryList")
              {
+                 // Minimal namespaces for GET operations
+                 sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" ");
+                 sb.Append("xmlns:tem=\"http://tempuri.org/\" ");
+                 sb.Append("xmlns:axat=\"http://axatawms\" ");
+                 sb.Append("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
+                 sb.Append("<soapenv:Header/>");
+                 sb.Append("<soapenv:Body>");
+                 
                  // Bare Structure (Validated)
                  sb.Append($"<tem:username>{ConfigManager.Instance.ApiUsername}</tem:username>");
                  sb.Append($"<tem:password>{ConfigManager.Instance.ApiPassword}</tem:password>");
                  sb.Append(xmlPayload);
+                 
+                 sb.Append("</soapenv:Body>");
+                 sb.Append("</soapenv:Envelope>");
              }
              else
              {
+                 // Default Fallback - full namespaces
+                 sb.Append("<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\" ");
+                 sb.Append("xmlns:tem=\"http://tempuri.org/\" ");
+                 sb.Append("xmlns:axat=\"http://axatawms\" ");
+                 sb.Append("xmlns:mod=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models\" "); 
+                 sb.Append("xmlns:inb=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.Inbounds\" ");
+                 sb.Append("xmlns:out=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.Outbound\" ");
+                 sb.Append("xmlns:sku=\"http://schemas.datacontract.org/2004/07/WMSServiceCore.Models.SKUMaster\" "); 
+                 sb.Append("xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
+                 sb.Append("<soapenv:Header/>");
+                 sb.Append("<soapenv:Body>");
+                 
                  // Default Fallback
                  sb.Append($"<axat:{methodName}>");
                  sb.Append($"<tem:username>{ConfigManager.Instance.ApiUsername}</tem:username>");
                  sb.Append($"<tem:password>{ConfigManager.Instance.ApiPassword}</tem:password>");
                  sb.Append(xmlPayload);
                  sb.Append($"</axat:{methodName}>");
+                 
+                 sb.Append("</soapenv:Body>");
+                 sb.Append("</soapenv:Envelope>");
              }
              
-             sb.Append("</soapenv:Body>");
-             sb.Append("</soapenv:Envelope>");
-
              string envelope = sb.ToString();
              return await PostEnvelopeAsync(url, methodName, envelope);
         }

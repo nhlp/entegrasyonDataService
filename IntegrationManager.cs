@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.Threading.Tasks;
 using NebimToUlustransIntegrator.Properties;
 using System.Xml.Linq;
@@ -34,20 +35,129 @@ namespace NebimToUlustransIntegrator
             await RunTableStep("Product Master", "ENT004", "addSKUMaster", () => _dataService.GetProductTable(timeWindow), isAuto: true);
             await RunTableStep("Product Barcode", "ENT003", "addSKUBarcode", () => _dataService.GetBarcodeTable(timeWindow), isAuto: true);
             await RunTableStep("Product Property", "ENT004_PROP", "addSKUProp", () => _dataService.GetProductPropTable(timeWindow), isAuto: true);
-            await RunTableStep("Product Tree", "ENT004PL", "addSKUProductTree", () => _dataService.GetProductTreeTable(timeWindow), isAuto: true);
+            await RunTableStep("Product Tree", "ENT022", "addSKUProductTree", () => _dataService.GetProductTreeTable(timeWindow), isAuto: true);
             
             // 2. Orders (With Warehouse filter)
             // Note: We use the single timeWindow setting. 
             // Ideally should be Hours, but if SP expects Days, 1 Hour Setting = 1 Day Parameter = OK.
-            await RunXmlStep("Inbound Orders", 
-                () => _dataService.GetInboundOrderXml(dayWindow, warehouses), 
-                "addInboundOrder", isAuto: true);
+            
+            // Inbound Orders - Each order sent as a separate SOAP request (to avoid 10000 limit)
+            await RunInboundOrdersIndividuallyAsync(dayWindow, warehouses, isAuto: true);
                 
-            await RunXmlStep("Outbound Orders", 
-                () => _dataService.GetOutboundOrderXml(dayWindow, warehouses), 
-                "addOutboundOrder", isAuto: true);
+            // Outbound Orders - Each order sent as a separate SOAP request
+            await RunOutboundOrdersIndividuallyAsync(dayWindow, warehouses, isAuto: true);
 
             Logger.Log("[AUTO] Full Integration Cycle Completed.", Logger.LogType.Success);
+        }
+
+        // NEW: Send each inbound order as a separate SOAP request (to avoid 10000 limit)
+        public async Task RunInboundOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false)
+        {
+            string logPrefix = isAuto ? "[AUTO] " : "";
+            
+            try
+            {
+                Logger.Log($"{logPrefix}=== INBOUND ORDERS (INDIVIDUAL SOAP MODE) ===", Logger.LogType.Info);
+                
+                // Get all orders as separate XMLs
+                var orderXmlDict = await Task.Run(() => _dataService.GetInboundOrderXmlList(lastNDays, warehouseCodes));
+                
+                if (orderXmlDict.Count == 0)
+                {
+                    Logger.Log($"{logPrefix}No inbound orders found.", Logger.LogType.Info);
+                    return;
+                }
+
+                int totalOrders = orderXmlDict.Count;
+                Logger.Log($"{logPrefix}Found {totalOrders} inbound order(s). Each will be sent as SEPARATE SOAP request.", Logger.LogType.Info);
+
+                int currentOrder = 0;
+                int successCount = 0;
+                int failCount = 0;
+
+                // Send each order as a separate SOAP request
+                foreach (var kvp in orderXmlDict)
+                {
+                    currentOrder++;
+                    string orderNo = kvp.Key;
+                    string orderXml = kvp.Value;
+
+                    Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Sending inbound order [{orderNo}] as separate SOAP request...", Logger.LogType.Info);
+
+                    try
+                    {
+                        string response = await _soapClient.SendSoapRequestAsync("addInboundOrder", orderXml);
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Inbound Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Success);
+                        successCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Inbound Order [{orderNo}] FAILED: {ex.Message}", Logger.LogType.Error);
+                        failCount++;
+                    }
+                }
+
+                Logger.Log($"{logPrefix}=== INBOUND ORDERS COMPLETED === Success: {successCount}, Failed: {failCount}, Total: {totalOrders}", Logger.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"{logPrefix}Critical Error in Inbound Orders: {ex.Message}", Logger.LogType.Error);
+            }
+        }
+
+        // NEW: Send each outbound order as a separate SOAP request
+        public async Task RunOutboundOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false)
+        {
+            string logPrefix = isAuto ? "[AUTO] " : "";
+            
+            try
+            {
+                Logger.Log($"{logPrefix}=== OUTBOUND ORDERS (INDIVIDUAL SOAP MODE) ===", Logger.LogType.Info);
+                
+                // Get all orders as separate XMLs
+                var orderXmlDict = await Task.Run(() => _dataService.GetOutboundOrderXmlList(lastNDays, warehouseCodes));
+                
+                if (orderXmlDict.Count == 0)
+                {
+                    Logger.Log($"{logPrefix}No outbound orders found.", Logger.LogType.Info);
+                    return;
+                }
+
+                int totalOrders = orderXmlDict.Count;
+                Logger.Log($"{logPrefix}Found {totalOrders} outbound order(s). Each will be sent as SEPARATE SOAP request.", Logger.LogType.Info);
+
+                int currentOrder = 0;
+                int successCount = 0;
+                int failCount = 0;
+
+                // Send each order as a separate SOAP request
+                foreach (var kvp in orderXmlDict)
+                {
+                    currentOrder++;
+                    string orderNo = kvp.Key;
+                    string orderXml = kvp.Value;
+
+                    Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Sending order [{orderNo}] as separate SOAP request...", Logger.LogType.Info);
+
+                    try
+                    {
+                        string response = await _soapClient.SendSoapRequestAsync("addOutboundOrder", orderXml);
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Success);
+                        successCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Order [{orderNo}] FAILED: {ex.Message}", Logger.LogType.Error);
+                        failCount++;
+                    }
+                }
+
+                Logger.Log($"{logPrefix}=== OUTBOUND ORDERS COMPLETED === Success: {successCount}, Failed: {failCount}, Total: {totalOrders}", Logger.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"{logPrefix}Critical Error in Outbound Orders: {ex.Message}", Logger.LogType.Error);
+            }
         }
 
         // --- DataTable Flow ---
@@ -84,14 +194,48 @@ namespace NebimToUlustransIntegrator
                 }
                 else
                 {
-                    try
+                    // BATCH PROCESSING: Split data into batches to avoid API limit (max 10000)
+                    int batchSize = ConfigManager.Instance.BatchSize;
+                    int totalRows = dt.Rows.Count;
+                    int totalBatches = (int)Math.Ceiling((double)totalRows / batchSize);
+                    
+                    Logger.Log($"{logPrefix}{operationName}: {totalRows} total records, BatchSize={batchSize}, Batches={totalBatches}", Logger.LogType.Info);
+                    
+                    int successCount = 0;
+                    int failCount = 0;
+                    
+                    for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++)
                     {
-                        string response = await _soapClient.SendSoapRequestAsync(soapMethod, tableName, dt);
-                        Logger.Log($"{logPrefix}{operationName} Success: {response}", Logger.LogType.Success);
+                        try
+                        {
+                            // Slice the DataTable for this batch
+                            var batchRows = dt.AsEnumerable()
+                                .Skip(batchIndex * batchSize)
+                                .Take(batchSize);
+                            
+                            // Handle case where Skip/Take returns empty (edge case safety)
+                            if (!batchRows.Any()) continue;
+                            
+                            System.Data.DataTable batchTable = batchRows.CopyToDataTable();
+                            
+                            Logger.Log($"{logPrefix}[BATCH {batchIndex + 1}/{totalBatches}] Sending {batchTable.Rows.Count} records for {operationName}...", Logger.LogType.Info);
+                            
+                            string response = await _soapClient.SendSoapRequestAsync(soapMethod, tableName, batchTable);
+                            Logger.Log($"{logPrefix}[BATCH {batchIndex + 1}/{totalBatches}] {operationName} Success: {response}", Logger.LogType.Success);
+                            successCount++;
+                        }
+                        catch (Exception batchEx)
+                        {
+                            Logger.Log($"{logPrefix}[BATCH {batchIndex + 1}/{totalBatches}] {operationName} Failed: {batchEx.Message}", Logger.LogType.Error);
+                            failCount++;
+                        }
                     }
-                    catch (Exception ex)
+                    
+                    // Summary
+                    if (totalBatches > 1)
                     {
-                        Logger.Log($"{logPrefix}{operationName} Failed: {ex.Message}", Logger.LogType.Error);
+                        Logger.Log($"{logPrefix}{operationName} COMPLETED: {successCount}/{totalBatches} batches succeeded, {failCount} failed.", 
+                            failCount == 0 ? Logger.LogType.Success : Logger.LogType.Warning);
                     }
                 }
             }
@@ -100,6 +244,7 @@ namespace NebimToUlustransIntegrator
                 Logger.Log($"{logPrefix}Critical Error in {operationName}: {ex.Message}", Logger.LogType.Error);
             }
         }
+
 
         // --- XML Flow ---
 
@@ -296,7 +441,12 @@ namespace NebimToUlustransIntegrator
                     if (ent006 != null)
                     {
                         var sipn = ent006.Elements().FirstOrDefault(x => x.Name.LocalName == "S06SIPN")?.Value; // Order No
+                        if (string.IsNullOrEmpty(sipn)) sipn = ent006.Elements().FirstOrDefault(x => x.Name.LocalName == "S06TESL")?.Value; // Delivery No
+                        if (string.IsNullOrEmpty(sipn)) sipn = ent006.Elements().FirstOrDefault(x => x.Name.LocalName == "S06KAMN")?.Value; // Kampanya/Ref
+                        
                         var cari = ent006.Elements().FirstOrDefault(x => x.Name.LocalName == "S06CARI")?.Value; // Customer
+                        if (string.IsNullOrEmpty(cari)) cari = ent006.Elements().FirstOrDefault(x => x.Name.LocalName == "S06ACIN")?.Value; // Customer Name
+                        
                         Logger.Log($"    [ENT006] Order: {sipn}, Customer: {cari}", Logger.LogType.Info);
                     }
 
@@ -304,7 +454,7 @@ namespace NebimToUlustransIntegrator
                     foreach (var ent009 in ent009List)
                     {
                         // Guessing fields: S09IRSN (Waybill No), S09TARI (Date)
-                        var irsn = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09IRSN" || x.Name.LocalName == "S09IRS")?.Value;
+                        var irsn = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09IRSN" || x.Name.LocalName == "S09IRS" || x.Name.LocalName == "S09EWAYBILLNO")?.Value;
                          Logger.Log($"    [ENT009] Waybill No: {irsn}", Logger.LogType.Info);
                     }
 
@@ -314,6 +464,8 @@ namespace NebimToUlustransIntegrator
                     foreach(var ent007 in ent007List)
                     {
                          var sku = ent007.Elements().FirstOrDefault(x => x.Name.LocalName == "S07SKU")?.Value;
+                         if (string.IsNullOrEmpty(sku)) sku = ent007.Elements().FirstOrDefault(x => x.Name.LocalName == "S07SKOD")?.Value;
+                         
                          var qty = ent007.Elements().FirstOrDefault(x => x.Name.LocalName == "S07MIKT")?.Value;
                          if (!string.IsNullOrEmpty(sku))
                             Logger.Log($"       Line: SKU={sku}, Qty={qty}", Logger.LogType.Info);
