@@ -41,8 +41,11 @@ namespace NebimToUlustransIntegrator.Models
         public string ToWarehouseCode { get; set; } // S06FIRM ? "12"
         public string ToStoreCode { get; set; } // S06FIRM ? "12"
         public int CompanyCode { get; set; } = 1;
-        public string ShippingPostalAddressID { get; set; }
+        public string ShippingPostalAddressID { get; set; } = "";
         public string ShippingDate { get; set; } // S09ISTR
+        public string ShippingTime { get; set; } 
+        public string OperationDate { get; set; }
+        public string OperationTime { get; set; }
         public List<NebimLine> Lines { get; set; } = new List<NebimLine>();
     }
 
@@ -57,10 +60,16 @@ namespace NebimToUlustransIntegrator.Models
         public bool IsLocked { get; set; } = false;
         public bool IsPickingBase { get; set; } = false;
         public bool IsReturn { get; set; } = false;
-        public string BillingPostalAddressID { get; set; }
-        public string ShippingPostalAddressID { get; set; }
+        public string BillingPostalAddressID { get; set; } = "";
+        public string ShippingPostalAddressID { get; set; } = "";
+        public string OperationDate { get; set; }
+        public string OperationTime { get; set; }
+        public string ShippingDate { get; set; }
+        public string ShippingTime { get; set; }
         public string Series { get; set; } = "";
         public int SeriesNumber { get; set; } = 0;
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SubCurrAccID { get; set; }
         public List<NebimLine> Lines { get; set; } = new List<NebimLine>();
     }
 
@@ -68,18 +77,22 @@ namespace NebimToUlustransIntegrator.Models
     public class Model54 : NebimModelBase
     {
         public Model54() { ModelType = 54; }
-        public string BillingPostalAddressID { get; set; }
+        public string BillingPostalAddressID { get; set; } = "";
         public string CustomerCode { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SubCurrAccID { get; set; }
         public string Description { get; set; } = "";
         public string ExportFileNumber { get; set; } = "";
         public string ImportFileNumber { get; set; } = "";
         public string InternalDescription { get; set; } = "";
         public bool IsReturn { get; set; } = false;
         public string OperationDate { get; set; }
+        public string OperationTime { get; set; }
         public string Series { get; set; } = "";
         public int SeriesNumber { get; set; } = 0;
         public string ShippingDate { get; set; }
-        public string ShippingPostalAddressID { get; set; }
+        public string ShippingTime { get; set; }
+        public string ShippingPostalAddressID { get; set; } = "";
         public string StoreCode { get; set; } = "";
         public List<NebimLine> Lines { get; set; } = new List<NebimLine>();
     }
@@ -90,7 +103,8 @@ namespace NebimToUlustransIntegrator.Models
         public Model55() { ModelType = 55; }
         public int CompanyCode { get; set; } = 1;
         public string VendorCode { get; set; } // S16FIRM
-        public string SubCurrAccID { get; set; } = "";
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SubCurrAccID { get; set; }
         public string Series { get; set; } = "C";
         public int SeriesNumber { get; set; } // S16IRSN
         public bool DisableArrangeShipmentType { get; set; } = true;
@@ -110,12 +124,21 @@ namespace NebimToUlustransIntegrator.Models
     // Logic Helper for 1-S, 1-WS, 1-ES
     public static class ModelMapper
     {
-        public static NebimModelBase CreateModel(string typePrefix)
+        public static NebimModelBase? CreateModel(string? typePrefix)
         {
+            if (string.IsNullOrEmpty(typePrefix)) return null;
             if (typePrefix.StartsWith("1-S")) return new Model59();
             if (typePrefix.StartsWith("1-WS")) return new Model60();
             if (typePrefix.StartsWith("1-ES")) return new Model54();
+            if (typePrefix.StartsWith("IP")) return new Model55();
             return null;
         }
+    }
+
+    // Result model for Outbound Order integration
+    public class OutboundOrderResult
+    {
+        public string OrderXml { get; set; } = "";
+        public string FlowThroughXml { get; set; } = "";
     }
 }

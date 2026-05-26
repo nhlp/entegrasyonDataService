@@ -17,7 +17,12 @@ namespace NebimToUlustransIntegrator
         public int LastNHours { get; set; }
         public int LastNDays { get; set; }
         public int BatchSize { get; set; } = 5000; // Default batch size for API limit (max 10000)
+        public int ServiceIntervalMinutes { get; set; } = 10; // Service cycle interval in minutes
         public string NebimIntegratorUrl { get; set; } = "http://localhost:1923"; // Default
+        public bool EnableIncrementalSync { get; set; } = true; // Incremental sync: only send changed data
+        public bool EnableVerboseXmlLog { get; set; } = false; // Log full SOAP XML envelopes (disable for production)
+        public bool EnableFlowThrough { get; set; } = false; // Send FlowThrough XML for Outbound Orders
+        public string MinLogLevel { get; set; } = "Info"; // Minimum level to log (Debug, Info, Success, Warning, Error)
     }
 
     public static class ConfigManager
@@ -63,7 +68,7 @@ namespace NebimToUlustransIntegrator
                 catch (Exception ex)
                 {
                     // Fallback to defaults or throw
-                    System.Windows.Forms.MessageBox.Show($"Error loading secrets.json: {ex.Message}");
+                    Logger.Log($"Error loading secrets.json: {ex.Message}", Logger.LogType.Error);
                 }
             }
 
@@ -99,7 +104,7 @@ namespace NebimToUlustransIntegrator
             }
             catch (Exception ex)
             {
-                System.Windows.Forms.MessageBox.Show($"Error saving secrets.json: {ex.Message}");
+                Logger.Log($"Error saving secrets.json: {ex.Message}", Logger.LogType.Error);
             }
         }
     }

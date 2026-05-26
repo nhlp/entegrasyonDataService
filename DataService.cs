@@ -4,7 +4,9 @@ using System.Data.SqlClient;
 using System.Text;
 using System.Linq;
 using System.Collections.Generic;
+using System.Text.Json;
 using NebimToUlustransIntegrator.Properties;
+using NebimToUlustransIntegrator.Models;
 
 namespace NebimToUlustransIntegrator
 {
@@ -38,6 +40,34 @@ namespace NebimToUlustransIntegrator
                 catch (Exception ex)
                 {
                     Logger.Log($"SQL Error in {procedureName}: {ex.Message}", Logger.LogType.Error);
+                    throw;
+                }
+            }
+        }
+
+        private DataSet ExecuteQueryDataSet(string procedureName, Dictionary<string, object> parameters)
+        {
+            using (SqlConnection conn = new SqlConnection(GetConnectionString()))
+            using (SqlCommand cmd = new SqlCommand(procedureName, conn))
+            {
+                cmd.CommandType = CommandType.StoredProcedure;
+                foreach (var param in parameters)
+                {
+                    cmd.Parameters.AddWithValue(param.Key, param.Value ?? DBNull.Value);
+                }
+
+                SqlDataAdapter da = new SqlDataAdapter(cmd);
+                DataSet ds = new DataSet();
+                
+                try 
+                {
+                    conn.Open();
+                    da.Fill(ds);
+                    return ds;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"SQL Error in {procedureName} (DataSet): {ex.Message}", Logger.LogType.Error);
                     throw;
                 }
             }
@@ -97,7 +127,7 @@ namespace NebimToUlustransIntegrator
         private static readonly string[] InboundMasterFieldsOrdered = new string[]
         {
             "S13SKOD", "S13HKOD", "S13BNUM", "S13SIPT", "S13TEST", "S13AKOD", "S13EHKD",
-            "S13FIRM", "S13IRST", "S13KTIP", "S13ITAR", "S13IZMN", "ERP_ID", "S13STAT", "S13RCVDATE"
+            "S13FIRM", "S13IRST", "S13NOT1", "S13KTIP", "S13ITAR", "S13IZMN", "ERP_ID", "S13STAT", "S13RCVDATE"
         };
 
         // Detail fields (ENT013) - matching provided XML sample
@@ -106,7 +136,7 @@ namespace NebimToUlustransIntegrator
             "S13SKOD", "S13HKOD", "S13BNUM", "S13KALN", "S13AKOD", "S13SIPT", "S13TEST",
             "S13SKU", "S13LOT", "S13FIRM", "S13MIKT", "S13SIM", "S13TMIK", "S13OSMIK", 
             "S13KTIP", "S13ITAR", "S13IZMN", "S13TMTR", "S13TMZM", "S13IRST", "S13RAFOM",
-            "S13REFT", "ERP_ID", "S13NOT1", "S13NOT2", "S13ISRESERVED", "S13STAT", "S13RCVDATE"
+            "S13REFT", "ERP_ID", "S13NOT2", "S13ISRESERVED", "S13STAT", "S13RCVDATE"
         };
 
         public string GetInboundOrderXml(int lastNDays, string warehouseCodes)
@@ -212,33 +242,66 @@ namespace NebimToUlustransIntegrator
         // Complex: Outbound Order (Group by S00TESN) - Returns all orders as single concatenated XML (legacy)
         public string GetOutboundOrderXml(int lastNDays, string warehouseCodes)
         {
-            var orderXmlDict = GetOutboundOrderXmlList(lastNDays, warehouseCodes);
-            if (orderXmlDict.Count == 0) return "";
+            var orderResultDict = GetOutboundOrderXmlList(lastNDays, warehouseCodes);
+            if (orderResultDict.Count == 0) return "";
             
-            // Concatenate all order XMLs for backward compatibility
+            // Concatenate all order XMLs for backward compatibility (Note: this drops FlowThroughXml)
             StringBuilder sb = new StringBuilder();
-            foreach (var kvp in orderXmlDict)
+            foreach (var kvp in orderResultDict)
             {
-                sb.Append(kvp.Value);
+                sb.Append(kvp.Value.OrderXml);
             }
             return sb.ToString();
         }
 
-        // NEW: Returns each order as separate XML in a Dictionary (Key: OrderNo, Value: XML)
-        // This allows sending each order as a separate SOAP request
-        public Dictionary<string, string> GetOutboundOrderXmlList(int lastNDays, string warehouseCodes)
+        // NEW: Returns concatenated string of E-Commerce outbound orders for preview
+        public string GetOutboundRetailOrderXml(int lastNDays, string warehouseCodes)
         {
-            var result = new Dictionary<string, string>();
+            var orderResultDict = GetOutboundOrderXmlList(lastNDays, warehouseCodes, "qry_GoodsOutForRetailUlustrans");
+            if (orderResultDict.Count == 0) return "";
             
-            DataTable dt = ExecuteQuery("qry_GoodsOutForUlustrans", new Dictionary<string, object> { 
+            StringBuilder sb = new StringBuilder();
+            foreach (var kvp in orderResultDict)
+            {
+                sb.Append(kvp.Value.OrderXml);
+            }
+            return sb.ToString();
+        }
+
+        private static readonly string[] FlowThroughFieldsOrdered = new string[]
+        {
+            "S13SKOD", "S13HKOD", "S13BNUM", "S13DSIPNO", "S13KTIP", "S13ITAR", "S13IZMN"
+        };
+
+        // NEW: Returns each order as separate XML and FlowThrough data in a Dictionary (Key: OrderNo, Value: OutboundOrderResult)
+        // This allows sending each order as a separate SOAP request
+        public Dictionary<string, OutboundOrderResult> GetOutboundOrderXmlList(int lastNDays, string warehouseCodes, string spName = "qry_GoodsOutForUlustrans")
+        {
+            var result = new Dictionary<string, OutboundOrderResult>();
+            
+            DataSet ds = ExecuteQueryDataSet(spName, new Dictionary<string, object> { 
                 { "@LastNDay", lastNDays },
                 { "@WarehouseCodes", warehouseCodes }
             });
 
-            if (dt.Rows.Count == 0) return result;
+            if (ds.Tables.Count == 0 || ds.Tables[0].Rows.Count == 0)
+            {
+                Logger.Log("GetOutboundOrderXmlList: No data found in the first table (Outbound Orders).", Logger.LogType.Warning);
+                return result;
+            }
 
-            // Key: S00TESN
-            var groups = dt.AsEnumerable().GroupBy(r => r["S00TESN"]);
+            DataTable dt = ds.Tables[0];
+            DataTable? dtFlowThrough = ds.Tables.Count > 1 ? ds.Tables[1] : null;
+
+            Logger.Log($"GetOutboundOrderXmlList: Found {dt.Rows.Count} rows in Orders table. FlowThrough table has {(dtFlowThrough?.Rows.Count ?? 0)} rows.", Logger.LogType.Info);
+            
+            if (dtFlowThrough == null)
+            {
+                Logger.Log("GetOutboundOrderXmlList: Second result set (FlowThrough) is MISSING from stored procedure.", Logger.LogType.Warning);
+            }
+
+            // Key: S00TESN - Use Trim to ensure consistent matching with second result set
+            var groups = dt.AsEnumerable().GroupBy(r => (r["S00TESN"]?.ToString() ?? "UNKNOWN").Trim());
 
             // Definition of Strict Field Orders
             var headerFields = new List<string> { 
@@ -250,6 +313,18 @@ namespace NebimToUlustransIntegrator
                 "S00PRIO", "ERP_ID", "S00CARGO", 
                 "S00ISECOMM", "S00EC_ISKAPODEME", "S00EC_TUTAR", "S00EC_KARGOTESZMN", "S00EC_KARGOTESZMN2", "S00EC_ISGIFT"
             };
+
+            // E-Commerce SP is used, include the additional fields
+            if (spName == "qry_GoodsOutForRetailUlustrans")
+            {
+                // S00INT1 and S00INT2 were requested to be after S00ACIN, but in XML field order matters for strict schemas.
+                // We will add them at the end or exactly where they were inserted before.
+                headerFields.Insert(8, "S00INT1");
+                headerFields.Insert(9, "S00INT2");
+                headerFields.AddRange(new[] {
+                    "S00EC_FIRADI", "S00EC_UKOD", "S00EC_ILKOD", "S00EC_ILCE", "S00EC_SEMT", "S00EC_PKOD", "S00EC_TEL1", "S00EC_TEL2", "S00EC_EMAIL", "S00EC_PLATFORM"
+                });
+            }
 
             var lineFields = new List<string> {
                 "S01SKOD", "S01TESL", "S01KALN", "S01SKU", "S01LOTN", "S01MIKT", 
@@ -265,12 +340,10 @@ namespace NebimToUlustransIntegrator
             {
                 StringBuilder sb = new StringBuilder();
                 DataRow masterRow = group.First();
-                string orderNo = masterRow["S00TESN"]?.ToString() ?? "UNKNOWN";
+                string orderNo = (masterRow["S00TESN"]?.ToString() ?? "UNKNOWN").Trim();
                 
-                // Inbound pattern'e göre: Tüm container'lar wms: prefix, field'lar bare
+                // 1. Build Outbound Order XML
                 sb.Append("<wms:OutboundOrderV1>"); 
-
-                // Container: wms: prefix for ENT000
                 sb.Append("<wms:ENT000>"); 
                 
                 foreach (var field in headerFields)
@@ -278,26 +351,20 @@ namespace NebimToUlustransIntegrator
                     if (field == "S00IZMN" || field == "S01IZMN") {
                         object val = dt.Columns.Contains(field) ? masterRow[field] : null;
                         string timeStr = val?.ToString()?.Replace(":", "") ?? "";
-                        sb.Append(FormatXmlNodeSmart(field, timeStr, null)); // Field: no prefix
+                        sb.Append(FormatXmlNodeSmart(field, timeStr, null));
                     }
                     else {
                         object val = dt.Columns.Contains(field) ? masterRow[field] : null;
-
-                        // FIX for "S00SKOD cannot be NULL"
                         if (field == "S00SKOD" && (val == null || val == DBNull.Value || string.IsNullOrEmpty(val.ToString())))
                         {
                             string companyCode = ConfigManager.Instance.CompanyCode;
                             val = !string.IsNullOrEmpty(companyCode) ? companyCode : "EF";
                         }
-
-                        sb.Append(FormatXmlNodeSmart(field, val, null)); // Field: no prefix
+                        sb.Append(FormatXmlNodeSmart(field, val, null));
                     }
                 }
-                
-
                 sb.Append("</wms:ENT000>");
 
-                // Container: wms: prefix for ENT001_List
                 sb.Append("<wms:ENT001_List>");
                 foreach (DataRow row in group)
                 {
@@ -305,23 +372,94 @@ namespace NebimToUlustransIntegrator
                     foreach (var field in lineFields)
                     {
                         object val = dt.Columns.Contains(field) ? row[field] : null;
-
-                        // FIX for "S01SKOD cannot be NULL"
                         if (field == "S01SKOD" && (val == null || val == DBNull.Value || string.IsNullOrEmpty(val.ToString())))
                         {
                             string companyCode = ConfigManager.Instance.CompanyCode;
                             val = !string.IsNullOrEmpty(companyCode) ? companyCode : "EF";
                         }
-
-                        sb.Append(FormatXmlNodeSmart(field, val, null)); // Field: no prefix
+                        sb.Append(FormatXmlNodeSmart(field, val, null));
                     }
                     sb.Append("</ENT001>");
                 }
                 sb.Append("</wms:ENT001_List>");
-
-                sb.Append("</wms:OutboundOrderV1>"); // Kapanış wms
+                sb.Append("</wms:OutboundOrderV1>");
                 
-                result[orderNo] = sb.ToString();
+                string orderXml = sb.ToString();
+
+                // 2. Build FlowThrough XML
+                string flowThroughXml = "";
+                
+                // DATA SOURCE: 
+                // A) Second table if provided (Legacy/Explicit)
+                // B) Main table if columns S13_... exist (New SP structure)
+                
+                IEnumerable<DataRow> flowRows = Enumerable.Empty<DataRow>();
+                DataTable? sourceTable = null;
+
+                if (dtFlowThrough != null && dtFlowThrough.Rows.Count > 0)
+                {
+                    flowRows = dtFlowThrough.AsEnumerable().Where(r => (r["S13DSIPNO"]?.ToString() ?? "").Trim() == orderNo);
+                    sourceTable = dtFlowThrough;
+                }
+                else if (dt.Columns.Contains("S13_DSIPNO"))
+                {
+                    // Extract from main group where S13_STAT is 1
+                    flowRows = group.Where(r => r.Table.Columns.Contains("S13_STAT") && r["S13_STAT"]?.ToString() == "1");
+                    sourceTable = dt;
+                }
+
+                if (flowRows.Any())
+                {
+                    StringBuilder sbFlow = new StringBuilder();
+                    // Match Postman structure: InboundFlowThroughList with ax: namespace and xmlns declarations
+                    sbFlow.Append("<InboundFlowThroughList xmlns:ax=\"http://axatawms\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">");
+                    
+                    // We might have multiple lines for the same order, but we only need unique FlowThrough references?
+                    // Usually yes, but we'll follow the distinct logic on S13_BNUM/S13BNUM
+                    var uniqueFlowRows = flowRows.GroupBy(r => (r.Table.Columns.Contains("S13_BNUM") ? r["S13_BNUM"] : r["S13BNUM"])?.ToString() ?? Guid.NewGuid().ToString())
+                                               .Select(g => g.First());
+
+                    foreach (var fRow in uniqueFlowRows)
+                    {
+                        // Use ax: prefix for ENT013 element
+                        sbFlow.Append("<ax:ENT013_MST_DSIP_REF>");
+                        foreach (string fField in FlowThroughFieldsOrdered)
+                        {
+                            // Try XML tag name (S13SKOD) or Underscored name (S13_SKOD)
+                            string underscored = fField.Length > 3 ? fField.Insert(3, "_") : fField;
+                            object? fVal = null;
+                            
+                            if (sourceTable.Columns.Contains(fField)) fVal = fRow[fField];
+                            else if (sourceTable.Columns.Contains(underscored)) fVal = fRow[underscored];
+                            
+                            // Fallbacks for missing required fields in SP
+                            if (fVal == null || fVal == DBNull.Value)
+                            {
+                                if (fField == "S13KTIP") fVal = "0";
+                                else if (fField == "S13ITAR") fVal = masterRow["S00ITAR"];
+                                else if (fField == "S13IZMN") fVal = masterRow["S00IZMN"];
+                            }
+
+                            // CRITICAL FIX: Based on working Postman XML, only SOME fields have ax: prefix
+                            // Fields WITH ax: prefix: S13SKOD, S13HKOD, S13BNUM, S13DSIPNO, S13KTIP, ERP_ID
+                            // Fields WITHOUT ax: prefix: S13ITAR, S13IZMN
+                            string prefix = (fField == "S13ITAR" || fField == "S13IZMN") ? null : "ax";
+                            sbFlow.Append(FormatXmlNodeSmart(fField, fVal, prefix));
+                        }
+                        sbFlow.Append("</ax:ENT013_MST_DSIP_REF>");
+                    }
+                    sbFlow.Append("</InboundFlowThroughList>");
+                    flowThroughXml = sbFlow.ToString();
+                }
+                else 
+                {
+                     // Explicitly log into the result if needed or handled in IntegrationManager
+                }
+
+                result[orderNo] = new OutboundOrderResult { 
+                    OrderXml = orderXml, 
+                    FlowThroughXml = flowThroughXml 
+                };
             }
 
             return result;
@@ -349,26 +487,179 @@ namespace NebimToUlustransIntegrator
             return $"<{pfx}{nodeName}>{System.Security.SecurityElement.Escape(stringVal)}</{pfx}{nodeName}>";
         }
 
-        public void SaveInboundATF(string irsNo, string sku, decimal qty, decimal orderQty, string atfNo, string orderNo, string lot, string status)
+        public void EnsureLogTableExists()
         {
-             // Placeholder SP for importing Inbound ATF (GRN) to ERP
-             // User Requirement: "S16SIPN ve S16SKU üzerinden eşleştirme yapıp, S16MIKT kadar irsaliye/giriş fişi oluşturmalısınız."
-             // Assuming SP takes these parameters.
-             var parameters = new Dictionary<string, object>
-             {
-                 { "@IRSNO", irsNo },
-                 { "@SKU", sku },
-                 { "@QTY", qty },
-                 { "@ORDERQTY", orderQty },
-                 { "@ATFNO", atfNo },
-                 { "@ORDERNO", orderNo },
-                 { "@LOT", lot },
-                 { "@STATUS", status }
-             };
-             
-             // Using ExecuteQuery but we might need ExecuteNonQuery if it's just an insert/update.
-             // ExecuteQuery returns a DataTable, which is fine (result might be success/fail status).
-             ExecuteQuery("sp_ImportInboundATF", parameters);
+            string sql = @"
+                -- Tablo yoksa oluştur
+                IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[zt_Ulus_Error_Logs]') AND type in (N'U'))
+                BEGIN
+                    CREATE TABLE [zt_Ulus_Error_Logs] (
+                        ID INT IDENTITY(1,1) PRIMARY KEY,
+                        LogDate DATETIME DEFAULT GETDATE(),
+                        OperationID NVARCHAR(50),
+                        Order_Code NVARCHAR(50),
+                        RawMessage NVARCHAR(MAX),
+                        ItemCode NVARCHAR(100),
+                        ItemDescription NVARCHAR(255),
+                        RequiredQty DECIMAL(18,2),
+                        ConstraintMessage NVARCHAR(500),
+                        OccurrenceCount INT NOT NULL DEFAULT 1,
+                        IsResolved BIT DEFAULT 0,
+                        ResolutionNote NVARCHAR(MAX)
+                    )
+                END
+                ELSE
+                BEGIN
+                    -- Tablo zaten varsa ve OccurrenceCount kolonu yoksa ekle (migration)
+                    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'[zt_Ulus_Error_Logs]') AND name = 'OccurrenceCount')
+                    BEGIN
+                        ALTER TABLE [zt_Ulus_Error_Logs] ADD OccurrenceCount INT NOT NULL DEFAULT 1
+                    END
+                END";
+
+            using (SqlConnection conn = new SqlConnection(GetConnectionString()))
+            using (SqlCommand cmd = new SqlCommand(sql, conn))
+            {
+                try
+                {
+                    conn.Open();
+                    cmd.ExecuteNonQuery();
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"SQL Error in EnsureLogTableExists: {ex.Message}", Logger.LogType.Error);
+                }
+            }
+        }
+
+        public void LogNebimErrorToDb(string opId, string orderCode, string rawMessage)
+        {
+            if (string.IsNullOrEmpty(rawMessage)) return;
+
+            // Split by && if multiple errors are joined
+            var errorSegments = rawMessage.Split(new[] { "&&" }, StringSplitOptions.RemoveEmptyEntries);
+
+            foreach (var segment in errorSegments)
+            {
+                string itemCode = "";
+                string itemDesc = "";
+                decimal reqQty = 0;
+                string constraintMsg = "";
+
+                try
+                {
+                    string trimmedSegment = segment.Trim();
+                    if (trimmedSegment.StartsWith("{") || trimmedSegment.StartsWith("["))
+                    {
+                        using (JsonDocument doc = JsonDocument.Parse(trimmedSegment))
+                        {
+                            JsonElement root = doc.RootElement;
+                            
+                            // Extract basic message as constraint message
+                            if (root.TryGetProperty("Message", out JsonElement msgEl))
+                                constraintMsg = msgEl.GetString() ?? "";
+
+                            // Parse ItemInfo if nested
+                            if (root.TryGetProperty("ItemInfo", out JsonElement itemInfoEl))
+                            {
+                                string itemInfoJson = itemInfoEl.GetString() ?? "";
+                                if (!string.IsNullOrEmpty(itemInfoJson))
+                                {
+                                    using (JsonDocument itemDoc = JsonDocument.Parse(itemInfoJson))
+                                    {
+                                        JsonElement itemRoot = itemDoc.RootElement;
+                                        if (itemRoot.TryGetProperty("ItemCode", out JsonElement codeEl))
+                                            itemCode = codeEl.GetString() ?? "";
+                                        
+                                        if (itemRoot.TryGetProperty("Qty1", out JsonElement qtyEl))
+                                        {
+                                            if (qtyEl.ValueKind == JsonValueKind.Number)
+                                                reqQty = qtyEl.GetDecimal();
+                                            else if (qtyEl.ValueKind == JsonValueKind.String && decimal.TryParse(qtyEl.GetString(), out decimal d))
+                                                reqQty = d;
+                                        }
+                                        
+                                        // Sometimes description is in ModelDescription or similar
+                                        if (itemRoot.TryGetProperty("ItemDescription", out JsonElement descEl))
+                                            itemDesc = descEl.GetString() ?? "";
+                                        else if (itemRoot.TryGetProperty("ModelDescription", out JsonElement mDescEl))
+                                            itemDesc = mDescEl.GetString() ?? "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Not JSON, just plain text
+                        constraintMsg = segment;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // If JSON parsing fails for a segment, we still log the raw segment but with empty detail fields
+                    Logger.Log($"Error parsing Nebim JSON segment: {ex.Message}", Logger.LogType.Debug);
+                    if (string.IsNullOrEmpty(constraintMsg)) constraintMsg = segment; 
+                }
+
+                // Duplicate check: Aynı hata (OperationID + Order_Code + ConstraintMessage) zaten
+                // tabloda çözümlenmemişse (IsResolved=0) tekrar INSERT etme;
+                // sadece en güncel satırın LogDate + OccurrenceCount'ını artır, fazla kopyaları sil.
+                string checkAndUpsertSql = @"
+                    DECLARE @canonicalId INT = NULL;
+
+                    SELECT @canonicalId = MAX(ID)
+                    FROM   zt_Ulus_Error_Logs
+                    WHERE  OperationID       = @opId
+                      AND  Order_Code        = @orderCode
+                      AND  ConstraintMessage = @constraintMsg
+                      AND  IsResolved        = 0;
+
+                    IF @canonicalId IS NOT NULL
+                    BEGIN
+                        -- Eski duplicate satırları sil (en güncel ID hariç)
+                        DELETE FROM zt_Ulus_Error_Logs
+                        WHERE  OperationID       = @opId
+                          AND  Order_Code        = @orderCode
+                          AND  ConstraintMessage = @constraintMsg
+                          AND  IsResolved        = 0
+                          AND  ID               <> @canonicalId;
+
+                        -- Sadece kalan tek satırı güncelle
+                        UPDATE zt_Ulus_Error_Logs
+                        SET    LogDate         = GETDATE(),
+                               OccurrenceCount = OccurrenceCount + 1
+                        WHERE  ID = @canonicalId;
+                    END
+                    ELSE
+                    BEGIN
+                        INSERT INTO zt_Ulus_Error_Logs 
+                        (OperationID, Order_Code, RawMessage, ItemCode, ItemDescription, RequiredQty, ConstraintMessage, OccurrenceCount)
+                        VALUES (@opId, @orderCode, @raw, @itemCode, @itemDesc, @reqQty, @constraintMsg, 1)
+                    END";
+
+                using (SqlConnection conn = new SqlConnection(GetConnectionString()))
+                using (SqlCommand cmd = new SqlCommand(checkAndUpsertSql, conn))
+                {
+                    cmd.Parameters.AddWithValue("@opId",           opId);
+                    cmd.Parameters.AddWithValue("@orderCode",      orderCode);
+                    cmd.Parameters.AddWithValue("@raw",            segment);
+                    cmd.Parameters.AddWithValue("@itemCode",       itemCode);
+                    cmd.Parameters.AddWithValue("@itemDesc",       itemDesc);
+                    cmd.Parameters.AddWithValue("@reqQty",         reqQty);
+                    cmd.Parameters.AddWithValue("@constraintMsg",  string.IsNullOrEmpty(constraintMsg) ? segment.Trim() : constraintMsg);
+
+                    try
+                    {
+                        conn.Open();
+                        cmd.ExecuteNonQuery();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"SQL Error in LogNebimErrorToDb: {ex.Message}", Logger.LogType.Error);
+                    }
+                }
+            }
         }
     }
 }

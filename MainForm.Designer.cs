@@ -13,6 +13,7 @@ namespace NebimToUlustransIntegrator
         private System.Windows.Forms.TextBox txtApiUrl;
         private System.Windows.Forms.TextBox txtApiUser;
         private System.Windows.Forms.TextBox txtApiPass;
+        private System.Windows.Forms.Button btnTogglePassword;
         private System.Windows.Forms.TextBox txtWarehouse;
         private System.Windows.Forms.NumericUpDown nudHours;
         private System.Windows.Forms.Label lblSql;
@@ -29,6 +30,8 @@ namespace NebimToUlustransIntegrator
         private System.Windows.Forms.Label lblInterval;
         private System.Windows.Forms.StatusStrip statusStrip1;
         private System.Windows.Forms.ToolStripStatusLabel lblStatus;
+        private System.Windows.Forms.ToolStripProgressBar progressBar;
+        private System.Windows.Forms.ToolStripStatusLabel lblProgress;
         private System.Windows.Forms.Button btnClearLog;
         private System.Windows.Forms.SplitContainer splitContainer;
         private System.Windows.Forms.Panel pnlTop;
@@ -79,6 +82,8 @@ namespace NebimToUlustransIntegrator
             this.rtbLog = new System.Windows.Forms.RichTextBox();
             this.statusStrip1 = new System.Windows.Forms.StatusStrip();
             this.lblStatus = new System.Windows.Forms.ToolStripStatusLabel();
+            this.lblProgress = new System.Windows.Forms.ToolStripStatusLabel();
+            this.progressBar = new System.Windows.Forms.ToolStripProgressBar();
             this.tabSettings = new System.Windows.Forms.TabPage();
             this.lblSql = new System.Windows.Forms.Label();
             this.txtSqlConn = new System.Windows.Forms.TextBox();
@@ -88,6 +93,7 @@ namespace NebimToUlustransIntegrator
             this.txtApiUser = new System.Windows.Forms.TextBox();
             this.lblPass = new System.Windows.Forms.Label();
             this.txtApiPass = new System.Windows.Forms.TextBox();
+            this.btnTogglePassword = new System.Windows.Forms.Button();
             this.btnSaveSettings = new System.Windows.Forms.Button();
             this.autoTimer = new System.Windows.Forms.Timer(this.components);
             
@@ -494,7 +500,11 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             // 
             // statusStrip1
             // 
-            this.statusStrip1.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { this.lblStatus });
+            this.statusStrip1.Items.AddRange(new System.Windows.Forms.ToolStripItem[] { 
+                this.lblStatus,
+                this.lblProgress,
+                this.progressBar
+            });
             this.statusStrip1.Location = new System.Drawing.Point(5, 590);
             this.statusStrip1.Name = "statusStrip1";
             this.statusStrip1.Size = new System.Drawing.Size(1032, 22);
@@ -510,6 +520,26 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.lblStatus.Text = "✅ Ready";
             this.lblStatus.ForeColor = System.Drawing.Color.FromArgb(180, 255, 180);
             this.lblStatus.Font = new System.Drawing.Font("Segoe UI", 9F);
+            this.lblStatus.Spring = true;
+            this.lblStatus.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            
+            // 
+            // lblProgress
+            // 
+            this.lblProgress.Name = "lblProgress";
+            this.lblProgress.Size = new System.Drawing.Size(150, 17);
+            this.lblProgress.Text = "";
+            this.lblProgress.ForeColor = System.Drawing.Color.FromArgb(200, 220, 255);
+            this.lblProgress.Font = new System.Drawing.Font("Segoe UI", 9F);
+            this.lblProgress.Visible = false;
+            
+            // 
+            // progressBar
+            // 
+            this.progressBar.Name = "progressBar";
+            this.progressBar.Size = new System.Drawing.Size(120, 16);
+            this.progressBar.Style = System.Windows.Forms.ProgressBarStyle.Blocks;
+            this.progressBar.Visible = false;
             
             // 
             // tabSettings
@@ -522,6 +552,7 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.tabSettings.Controls.Add(this.txtApiUser);
             this.tabSettings.Controls.Add(this.lblPass);
             this.tabSettings.Controls.Add(this.txtApiPass);
+            this.tabSettings.Controls.Add(this.btnTogglePassword);
             this.tabSettings.Controls.Add(this.lblWh);
             this.tabSettings.Controls.Add(this.txtWarehouse);
             this.tabSettings.Controls.Add(this.lblHours);
@@ -623,13 +654,28 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.txtApiPass.Font = new System.Drawing.Font("Segoe UI", 10F);
             
             // 
+            // btnTogglePassword
+            // 
+            this.btnTogglePassword.Location = new System.Drawing.Point(510, 162);
+            this.btnTogglePassword.Name = "btnTogglePassword";
+            this.btnTogglePassword.Size = new System.Drawing.Size(35, 27);
+            this.btnTogglePassword.TabIndex = 8;
+            this.btnTogglePassword.Text = "👁️";
+            this.btnTogglePassword.UseVisualStyleBackColor = false;
+            this.btnTogglePassword.BackColor = System.Drawing.Color.FromArgb(230, 230, 235);
+            this.btnTogglePassword.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.btnTogglePassword.FlatAppearance.BorderColor = System.Drawing.Color.FromArgb(200, 200, 200);
+            this.btnTogglePassword.Cursor = System.Windows.Forms.Cursors.Hand;
+            this.btnTogglePassword.Font = new System.Drawing.Font("Segoe UI", 9F);
+            
+            // 
             // lblWh
             // 
             this.lblWh.AutoSize = true;
             this.lblWh.Location = new System.Drawing.Point(25, 210);
             this.lblWh.Name = "lblWh";
             this.lblWh.Size = new System.Drawing.Size(125, 19);
-            this.lblWh.TabIndex = 8;
+            this.lblWh.TabIndex = 9;
             this.lblWh.Text = "Warehouse Codes:";
             this.lblWh.Font = new System.Drawing.Font("Segoe UI Semibold", 10F);
             this.lblWh.ForeColor = System.Drawing.Color.FromArgb(50, 50, 80);
@@ -640,7 +686,7 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.txtWarehouse.Location = new System.Drawing.Point(200, 207);
             this.txtWarehouse.Name = "txtWarehouse";
             this.txtWarehouse.Size = new System.Drawing.Size(600, 27);
-            this.txtWarehouse.TabIndex = 9;
+            this.txtWarehouse.TabIndex = 10;
             this.txtWarehouse.Font = new System.Drawing.Font("Segoe UI", 10F);
             
             // 
@@ -663,7 +709,7 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.nudHours.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
             this.nudHours.Name = "nudHours";
             this.nudHours.Size = new System.Drawing.Size(80, 27);
-            this.nudHours.TabIndex = 11;
+            this.nudHours.TabIndex = 12;
             this.nudHours.Value = new decimal(new int[] { 100, 0, 0, 0 });
             this.nudHours.Font = new System.Drawing.Font("Segoe UI", 10F);
 
@@ -687,17 +733,56 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.nudDays.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
             this.nudDays.Name = "nudDays";
             this.nudDays.Size = new System.Drawing.Size(80, 27);
-            this.nudDays.TabIndex = 13;
+            this.nudDays.TabIndex = 14;
             this.nudDays.Value = new decimal(new int[] { 7, 0, 0, 0 });
             this.nudDays.Font = new System.Drawing.Font("Segoe UI", 10F);
 
             // 
+            // lblServiceInterval
+            // 
+            this.lblServiceInterval = new System.Windows.Forms.Label();
+            this.lblServiceInterval.AutoSize = true;
+            this.lblServiceInterval.Location = new System.Drawing.Point(25, 345);
+            this.lblServiceInterval.Name = "lblServiceInterval";
+            this.lblServiceInterval.Size = new System.Drawing.Size(170, 19);
+            this.lblServiceInterval.Text = "Service Interval (min):";
+            this.lblServiceInterval.Font = new System.Drawing.Font("Segoe UI Semibold", 10F);
+            this.lblServiceInterval.ForeColor = System.Drawing.Color.FromArgb(50, 50, 80);
+
+            // 
+            // nudServiceInterval
+            // 
+            this.nudServiceInterval = new System.Windows.Forms.NumericUpDown();
+            this.nudServiceInterval.Location = new System.Drawing.Point(200, 343);
+            this.nudServiceInterval.Maximum = new decimal(new int[] { 1440, 0, 0, 0 });
+            this.nudServiceInterval.Minimum = new decimal(new int[] { 1, 0, 0, 0 });
+            this.nudServiceInterval.Name = "nudServiceInterval";
+            this.nudServiceInterval.Size = new System.Drawing.Size(80, 27);
+            this.nudServiceInterval.Value = new decimal(new int[] { 10, 0, 0, 0 });
+            this.nudServiceInterval.Font = new System.Drawing.Font("Segoe UI", 10F);
+
+            // 
+            // lblServiceNote
+            // 
+            this.lblServiceNote = new System.Windows.Forms.Label();
+            this.lblServiceNote.AutoSize = true;
+            this.lblServiceNote.Location = new System.Drawing.Point(290, 347);
+            this.lblServiceNote.Name = "lblServiceNote";
+            this.lblServiceNote.Text = "⚠️ Service restart required after change";
+            this.lblServiceNote.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Italic);
+            this.lblServiceNote.ForeColor = System.Drawing.Color.FromArgb(180, 100, 40);
+
+            this.tabSettings.Controls.Add(this.lblServiceInterval);
+            this.tabSettings.Controls.Add(this.nudServiceInterval);
+            this.tabSettings.Controls.Add(this.lblServiceNote);
+
+            // 
             // btnSaveSettings
             // 
-            this.btnSaveSettings.Location = new System.Drawing.Point(200, 350);
+            this.btnSaveSettings.Location = new System.Drawing.Point(200, 395);
             this.btnSaveSettings.Name = "btnSaveSettings";
             this.btnSaveSettings.Size = new System.Drawing.Size(150, 45);
-            this.btnSaveSettings.TabIndex = 14;
+            this.btnSaveSettings.TabIndex = 15;
             this.btnSaveSettings.Text = "💾 Save Settings";
             this.btnSaveSettings.UseVisualStyleBackColor = false;
             this.btnSaveSettings.BackColor = System.Drawing.Color.FromArgb(70, 130, 180);
@@ -766,5 +851,8 @@ this.grpOperations.Controls.Add(this.pnlOperations);
         public System.Windows.Forms.TextBox txtAtfOrder;
         public System.Windows.Forms.Button btnGetAtf;
         public System.Windows.Forms.Button btnGetOutbound;
+        private System.Windows.Forms.Label lblServiceInterval;
+        private System.Windows.Forms.NumericUpDown nudServiceInterval;
+        private System.Windows.Forms.Label lblServiceNote;
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows.Forms;
 using System.Threading.Tasks;
+using Topshelf;
 
 namespace NebimToUlustransIntegrator
 {
@@ -13,6 +14,27 @@ namespace NebimToUlustransIntegrator
             // Initialize Logger (file only initially)
             Logger.Initialize(null);
 
+            // Check for Windows Service mode
+            // TopShelf CLI: install, uninstall, start, stop, run
+            // SCM launch: -servicename "..." -displayname "..."
+            // Non-interactive: Environment.UserInteractive == false (SCM started)
+            bool isServiceMode = !Environment.UserInteractive
+                || args.Any(a => a.Equals("install", StringComparison.OrdinalIgnoreCase) ||
+                                  a.Equals("uninstall", StringComparison.OrdinalIgnoreCase) ||
+                                  a.Equals("start", StringComparison.OrdinalIgnoreCase) ||
+                                  a.Equals("stop", StringComparison.OrdinalIgnoreCase) ||
+                                  a.Equals("run", StringComparison.OrdinalIgnoreCase) ||
+                                  a.StartsWith("-servicename", StringComparison.OrdinalIgnoreCase) ||
+                                  a.StartsWith("-displayname", StringComparison.OrdinalIgnoreCase));
+
+            if (isServiceMode)
+            {
+                // Run as TopShelf Windows Service
+                RunAsWindowsService(args);
+                return;
+            }
+
+            // Existing CLI modes
             if (args.Contains("-auto"))
             {
                 try
@@ -20,7 +42,6 @@ namespace NebimToUlustransIntegrator
                     Logger.Log("Starting in CLI/Auto Mode...", Logger.LogType.Info);
                     
                     // Run full cycle synchronously for CLI
-                    // Since Main is void, we wrap async in Task.Run.Wait()
                     var manager = new IntegrationManager();
                     int hours = Properties.Settings.Default.LastNHours > 0 ? Properties.Settings.Default.LastNHours : 100;
                     int days = Properties.Settings.Default.LastNDays > 0 ? Properties.Settings.Default.LastNDays : 7;
@@ -32,10 +53,9 @@ namespace NebimToUlustransIntegrator
                 catch (Exception ex)
                 {
                     Logger.Log($"Auto Mode Failed: {ex.Message}", Logger.LogType.Error);
+                    Environment.ExitCode = 1;
                 }
             }
-
-
             else if (args.Contains("--test-mock-sync"))
             {
                  Logger.Log("Starting Mock Sync Test...", Logger.LogType.Info);
@@ -82,6 +102,7 @@ namespace NebimToUlustransIntegrator
             }
             else
             {
+                // Default: Run Windows Forms UI
                 try
                 {
                     Application.EnableVisualStyles();
@@ -94,6 +115,47 @@ namespace NebimToUlustransIntegrator
                     Logger.Log(msg, Logger.LogType.Error);
                     MessageBox.Show(msg, "Startup Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Configure and run the application as a Windows Service using TopShelf
+        /// </summary>
+        private static void RunAsWindowsService(string[] args)
+        {
+            try
+            {
+                var exitCode = HostFactory.Run(config =>
+                {
+                    config.Service<NebimIntegrationService>(service =>
+                    {
+                        service.ConstructUsing(name => new NebimIntegrationService(intervalMinutes: 10));
+                        service.WhenStarted(s => s.Start());
+                        service.WhenStopped(s => s.Stop());
+                    });
+
+                    config.RunAsLocalSystem();
+                    config.SetServiceName("NebimIntegrationService");
+                    config.SetDisplayName("Nebim-Ulutrans Integration Service");
+                    config.SetDescription("Automatically runs Nebim-Ulutrans WMS integration every 10 minutes");
+
+                    config.StartAutomatically();
+                    config.EnableServiceRecovery(recovery =>
+                    {
+                        recovery.RestartService(delayInMinutes: 1);
+                        recovery.RestartService(delayInMinutes: 5);
+                        recovery.RestartService(delayInMinutes: 10);
+                        recovery.SetResetPeriod(days: 1);
+                    });
+                });
+
+                int exitCodeValue = (int)Convert.ChangeType(exitCode, exitCode.GetTypeCode());
+                Environment.ExitCode = exitCodeValue;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Service host failed: {ex.Message}", Logger.LogType.Error);
+                Environment.ExitCode = 1;
             }
         }
     }

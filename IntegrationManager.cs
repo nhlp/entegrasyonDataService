@@ -17,6 +17,9 @@ namespace NebimToUlustransIntegrator
         {
             _dataService = new DataService();
             _soapClient = new SoapClient();
+
+            // Ensure the logging table exists in the database
+            _dataService.EnsureLogTableExists();
         }
 
         public async Task RunFullCycleAsync(int lastNHours, int lastNDays, string warehouseCodes)
@@ -47,11 +50,33 @@ namespace NebimToUlustransIntegrator
             // Outbound Orders - Each order sent as a separate SOAP request
             await RunOutboundOrdersIndividuallyAsync(dayWindow, warehouses, isAuto: true);
 
+            // 3. Nebim Integrations (Ulutrans -> Nebim)
+            Logger.Log("[AUTO] Starting Nebim Inbound/Outbound Integrations...", Logger.LogType.Info);
+            var inboundService = new InboundIntegrationService();
+            string company = "EF"; // Configuration / default
+            string status = "0"; // default changed to "0" instead of empty
+            string mov = "WMS_to_Host";
+            
+            // OP 9 (Outbound): Ulutrans WMS Outbound API warehouse "5" -> "01" dönüşümü
+            // Ulutrans'ta outbound delivery'ler WarehouseCode="01" altında kayıtlı
+            string outboundWarehouse = (warehouses == "5") ? "01" : warehouses;
+            Logger.Log($"[AUTO] OP 9 Parameters -> Company={company}, Warehouse={outboundWarehouse} (raw={warehouses}), Status={status}, Mov={mov}", Logger.LogType.Info);
+
+            // Sync Outbound Returns (Sales / Delivery)
+            await inboundService.SyncReturnsFromUlustrans(company, outboundWarehouse, status, mov, dayWindow);
+
+            // OP 10 (Inbound): Ulutrans WMS Inbound API uses warehouse "5" directly
+            Logger.Log($"[AUTO] OP 10 Parameters -> Company={company}, Warehouse={warehouses}, Status={status}, Mov={mov}", Logger.LogType.Info);
+
+            // Sync Inbound (ATF Receipts)
+            await inboundService.SyncInboundToNebim(company, warehouses, status, mov, dayWindow);
+
+            SyncStateManager.Save();
             Logger.Log("[AUTO] Full Integration Cycle Completed.", Logger.LogType.Success);
         }
 
         // NEW: Send each inbound order as a separate SOAP request (to avoid 10000 limit)
-        public async Task RunInboundOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false)
+        public async Task RunInboundOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false, Action<int, int>? onProgress = null)
         {
             string logPrefix = isAuto ? "[AUTO] " : "";
             
@@ -83,11 +108,13 @@ namespace NebimToUlustransIntegrator
                     string orderXml = kvp.Value;
 
                     Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Sending inbound order [{orderNo}] as separate SOAP request...", Logger.LogType.Info);
+                    
+                    onProgress?.Invoke(currentOrder, totalOrders);
 
                     try
                     {
                         string response = await _soapClient.SendSoapRequestAsync("addInboundOrder", orderXml);
-                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Inbound Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Success);
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Inbound Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Debug);
                         successCount++;
                     }
                     catch (Exception ex)
@@ -96,7 +123,8 @@ namespace NebimToUlustransIntegrator
                         failCount++;
                     }
                 }
-
+                
+                SyncStateManager.Save();
                 Logger.Log($"{logPrefix}=== INBOUND ORDERS COMPLETED === Success: {successCount}, Failed: {failCount}, Total: {totalOrders}", Logger.LogType.Info);
             }
             catch (Exception ex)
@@ -106,7 +134,7 @@ namespace NebimToUlustransIntegrator
         }
 
         // NEW: Send each outbound order as a separate SOAP request
-        public async Task RunOutboundOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false)
+        public async Task RunOutboundOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false, Action<int, int>? onProgress = null)
         {
             string logPrefix = isAuto ? "[AUTO] " : "";
             
@@ -135,14 +163,42 @@ namespace NebimToUlustransIntegrator
                 {
                     currentOrder++;
                     string orderNo = kvp.Key;
-                    string orderXml = kvp.Value;
+                    string orderXml = kvp.Value.OrderXml;
 
                     Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Sending order [{orderNo}] as separate SOAP request...", Logger.LogType.Info);
+                    
+                    onProgress?.Invoke(currentOrder, totalOrders);
 
                     try
                     {
                         string response = await _soapClient.SendSoapRequestAsync("addOutboundOrder", orderXml);
-                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Success);
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Debug);
+                        
+                        // Check if FlowThrough needs to be sent
+                        if (ConfigManager.Instance.EnableFlowThrough)
+                        {
+                            string flowXml = kvp.Value.FlowThroughXml;
+                            if (!string.IsNullOrWhiteSpace(flowXml))
+                            {
+                                Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Sending FlowThrough references for [{orderNo}] as separate request...", Logger.LogType.Info);
+                                try
+                                {
+                                    string flowResp = await _soapClient.SendSoapRequestAsync("addInboundFlowThrough", flowXml);
+                                    Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] FlowThrough [{orderNo}] SUCCESS: {flowResp}", Logger.LogType.Success);
+                                }
+                                catch (Exception fex)
+                                {
+                                    Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] FlowThrough [{orderNo}] FAILED: {fex.Message}", Logger.LogType.Error);
+                                    // Don't fail the whole order if only FlowThrough fails, or count as partial failure? 
+                                    // We will just log the error to not disrupt the count.
+                                }
+                            }
+                            else
+                            {
+                                Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] No FlowThrough data found for [{orderNo}]. Skipping second request.", Logger.LogType.Info);
+                            }
+                        }
+
                         successCount++;
                     }
                     catch (Exception ex)
@@ -152,11 +208,70 @@ namespace NebimToUlustransIntegrator
                     }
                 }
 
+                SyncStateManager.Save();
                 Logger.Log($"{logPrefix}=== OUTBOUND ORDERS COMPLETED === Success: {successCount}, Failed: {failCount}, Total: {totalOrders}", Logger.LogType.Info);
             }
             catch (Exception ex)
             {
                 Logger.Log($"{logPrefix}Critical Error in Outbound Orders: {ex.Message}", Logger.LogType.Error);
+            }
+        }
+
+        // NEW: Send each E-Commerce outbound order as a separate SOAP request
+        public async Task RunOutboundRetailOrdersIndividuallyAsync(int lastNDays, string warehouseCodes, bool isAuto = false, Action<int, int>? onProgress = null)
+        {
+            string logPrefix = isAuto ? "[AUTO] " : "";
+            
+            try
+            {
+                Logger.Log($"{logPrefix}=== E-COMMERCE OUTBOUND ORDERS ===", Logger.LogType.Info);
+                
+                // Get all orders as separate XMLs using Retail SP
+                var orderXmlDict = await Task.Run(() => _dataService.GetOutboundOrderXmlList(lastNDays, warehouseCodes, "qry_GoodsOutForRetailUlustrans"));
+                
+                if (orderXmlDict.Count == 0)
+                {
+                    Logger.Log($"{logPrefix}No E-Commerce outbound orders found.", Logger.LogType.Info);
+                    return;
+                }
+
+                int totalOrders = orderXmlDict.Count;
+                Logger.Log($"{logPrefix}Found {totalOrders} E-Commerce outbound order(s).", Logger.LogType.Info);
+
+                int currentOrder = 0;
+                int successCount = 0;
+                int failCount = 0;
+
+                // Send each order as a separate SOAP request
+                foreach (var kvp in orderXmlDict)
+                {
+                    currentOrder++;
+                    string orderNo = kvp.Key;
+                    string orderXml = kvp.Value.OrderXml;
+
+                    Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Sending e-commerce order [{orderNo}]...", Logger.LogType.Info);
+                    
+                    onProgress?.Invoke(currentOrder, totalOrders);
+
+                    try
+                    {
+                        string response = await _soapClient.SendSoapRequestAsync("addOutboundOrder", orderXml);
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Order [{orderNo}] SUCCESS: {response}", Logger.LogType.Debug);
+                        
+                        successCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log($"{logPrefix}[{currentOrder}/{totalOrders}] Order [{orderNo}] FAILED: {ex.Message}", Logger.LogType.Error);
+                        failCount++;
+                    }
+                }
+
+                Logger.Log($"{logPrefix}=== E-COMMERCE OUTBOUND COMPLETED === Success: {successCount}, Failed: {failCount}, Total: {totalOrders}", Logger.LogType.Info);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"{logPrefix}Critical Error in E-Commerce Outbound: {ex.Message}", Logger.LogType.Error);
             }
         }
 
@@ -167,7 +282,7 @@ namespace NebimToUlustransIntegrator
              await RunSingleTableOperationAsync(name, tableName, soapMethod, dataFetcher, previewOnly: false, isAuto: isAuto);
         }
 
-        public async Task RunSingleTableOperationAsync(string operationName, string tableName, string soapMethod, Func<System.Data.DataTable> dataFetcher, bool previewOnly, bool isAuto = false)
+        public async Task RunSingleTableOperationAsync(string operationName, string tableName, string soapMethod, Func<System.Data.DataTable> dataFetcher, bool previewOnly, bool isAuto = false, Action<int, int>? onProgress = null)
         {
             string logPrefix = isAuto ? "[AUTO] " : "";
             try
@@ -219,6 +334,8 @@ namespace NebimToUlustransIntegrator
                             System.Data.DataTable batchTable = batchRows.CopyToDataTable();
                             
                             Logger.Log($"{logPrefix}[BATCH {batchIndex + 1}/{totalBatches}] Sending {batchTable.Rows.Count} records for {operationName}...", Logger.LogType.Info);
+                            
+                            onProgress?.Invoke(batchIndex + 1, totalBatches);
                             
                             string response = await _soapClient.SendSoapRequestAsync(soapMethod, tableName, batchTable);
                             Logger.Log($"{logPrefix}[BATCH {batchIndex + 1}/{totalBatches}] {operationName} Success: {response}", Logger.LogType.Success);
@@ -376,9 +493,10 @@ namespace NebimToUlustransIntegrator
                 string statusTag = string.IsNullOrEmpty(status) ? "" : $"<Status>{status}</Status>";
                 string movementTag = string.IsNullOrEmpty(movementType) ? "" : $"<MovementType>{movementType}</MovementType>";
                 
-                int days = lastNDays > 0 ? lastNDays : 1;
-                DateTime startDate = DateTime.Now.Date.AddDays(-days); 
-                string startDateTag = $"<StartDate>{startDate:yyyy-MM-ddTHH:mm:ss}</StartDate>";
+                // int days = lastNDays > 0 ? lastNDays : 1;
+                // DateTime startDate = DateTime.Now.Date.AddDays(-days); 
+                // string startDateTag = $"<StartDate>{startDate:yyyy-MM-ddTHH:mm:ss}</StartDate>";
+                // Tarih kısıtı kaldırıldı, statü bazlı çalışılacak
 
                 // Bare Parameter Style - Root xmlns=""
                 string xmlPayload = $@"<OutboundDeliveryQuery xmlns="""">
@@ -386,16 +504,15 @@ namespace NebimToUlustransIntegrator
     <WarehouseCode>{warehouseCode}</WarehouseCode>
     {statusTag}
     {movementTag}
-    {startDateTag}
 </OutboundDeliveryQuery>";
 
                 if (previewOnly)
                 {
-                    Logger.Log($"[PREVIEW] Outbound Delivery List Request for WH {warehouseCode} (Last {days} Days):\n{xmlPayload}", Logger.LogType.XmlPreview);
+                    Logger.Log($"[PREVIEW] Outbound Delivery List Request for WH {warehouseCode} (Statü Bazlı):\n{xmlPayload}", Logger.LogType.XmlPreview);
                     return;
                 }
 
-                Logger.Log($"Fetching Outbound Delivery List for WH {warehouseCode} (Last {days} Days, Start: {startDate:yyyy-MM-dd})...", Logger.LogType.Info);
+                Logger.Log($"Fetching Outbound Delivery List for WH {warehouseCode} (Statü Bazlı)...", Logger.LogType.Info);
                 
                 // Assuming "getOutBoundDeliveryList" is the correct SOAP Action code
                 string response = await _soapClient.SendSoapRequestAsync("getOutBoundDeliveryList", xmlPayload);
