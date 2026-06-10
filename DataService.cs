@@ -303,38 +303,54 @@ namespace NebimToUlustransIntegrator
             // Key: S00TESN - Use Trim to ensure consistent matching with second result set
             var groups = dt.AsEnumerable().GroupBy(r => (r["S00TESN"]?.ToString() ?? "UNKNOWN").Trim());
 
+            bool isRetail = spName == "qry_GoodsOutForRetailUlustrans";
+
             // Definition of Strict Field Orders
-            var headerFields = new List<string> { 
-                "S00SKOD", "S00TESN", "S00DKAN", "S00SMUS", "S00TMUS", "S00FDRM", "S00SNOT", 
-                "S00ACIN", 
-                "S00ITAR", "S00IZMN", "S00IDOC", 
-                "S00YUKN", 
-                "S00HTP1", "S00HTP2", "S00CDAT", "S00STAT", "S00UDAT", 
-                "S00PRIO", "ERP_ID", "S00CARGO", 
-                "S00ISECOMM", "S00EC_ISKAPODEME", "S00EC_TUTAR", "S00EC_KARGOTESZMN", "S00EC_KARGOTESZMN2", "S00EC_ISGIFT"
-            };
+            List<string> headerFields;
+            List<string> lineFields;
 
-            // E-Commerce SP is used, include the additional fields
-            if (spName == "qry_GoodsOutForRetailUlustrans")
+            if (isRetail)
             {
-                // S00INT1 and S00INT2 were requested to be after S00ACIN, but in XML field order matters for strict schemas.
-                // We will add them at the end or exactly where they were inserted before.
-                headerFields.Insert(8, "S00INT1");
-                headerFields.Insert(9, "S00INT2");
-                headerFields.AddRange(new[] {
-                    "S00EC_FIRADI", "S00EC_UKOD", "S00EC_ILKOD", "S00EC_ILCE", "S00EC_SEMT", "S00EC_PKOD", "S00EC_TEL1", "S00EC_TEL2", "S00EC_EMAIL", "S00EC_PLATFORM"
-                });
-            }
+                // E-TİCARET: Ulutrans'ın talep ettiği XML ile BİREBİR alan seti ve sırası.
+                // Hedefte olmayan alanlar (S00SNOT, S00YUKN, S00CDAT, S00STAT, S00UDAT, S00IDOC,
+                // S00PRIO, ERP_ID, S00EC_ISKAPODEME/TUTAR/KARGOTESZMN/KARGOTESZMN2/ISGIFT, S00EC_TEL2)
+                // BİLİNÇLİ OLARAK gönderilmez.
+                headerFields = new List<string> {
+                    "S00SKOD", "S00TESN", "S00DKAN", "S00SMUS", "S00TMUS", "S00FDRM",
+                    "S00INT1", "S00INT2", "S00ACIN", "S00ITAR", "S00IZMN",
+                    "S00HTP1", "S00HTP2", "S00CARGO", "S00ISECOMM",
+                    "S00EC_FIRADI", "S00EC_UKOD", "S00EC_ILKOD", "S00EC_ILCE", "S00EC_SEMT",
+                    "S00EC_PKOD", "S00EC_TEL1", "S00EC_EMAIL", "S00EC_PLATFORM"
+                };
 
-            var lineFields = new List<string> {
-                "S01SKOD", "S01TESL", "S01KALN", "S01SKU", "S01LOTN", "S01MIKT", 
-                "S01SIM", 
-                "S01TMIK", 
-                "S01MSTR", 
-                "S01ITAR", "S01IZMN", "S01IDOC", "S01PRICE", "S01CDAT", "S01STAT", "S01UDAT", "ERP_ID", 
-                "S01OSMIK", 
-                "S01MYTR", "S01PICKSIM"
-            };
+                // Satır: hedef XML'deki alanlar ve sıra. S01SIM SP'den beklenmez, default "1" gider.
+                lineFields = new List<string> {
+                    "S01SKOD", "S01TESL", "S01KALN", "S01SKU", "S01MIKT", "S01SIM",
+                    "S01TMIK", "S01ITAR", "S01IZMN", "S01OSMIK"
+                };
+            }
+            else
+            {
+                headerFields = new List<string> {
+                    "S00SKOD", "S00TESN", "S00DKAN", "S00SMUS", "S00TMUS", "S00FDRM", "S00SNOT",
+                    "S00ACIN",
+                    "S00ITAR", "S00IZMN", "S00IDOC",
+                    "S00YUKN",
+                    "S00HTP1", "S00HTP2", "S00CDAT", "S00STAT", "S00UDAT",
+                    "S00PRIO", "ERP_ID", "S00CARGO",
+                    "S00ISECOMM", "S00EC_ISKAPODEME", "S00EC_TUTAR", "S00EC_KARGOTESZMN", "S00EC_KARGOTESZMN2", "S00EC_ISGIFT"
+                };
+
+                lineFields = new List<string> {
+                    "S01SKOD", "S01TESL", "S01KALN", "S01SKU", "S01LOTN", "S01MIKT",
+                    "S01SIM",
+                    "S01TMIK",
+                    "S01MSTR",
+                    "S01ITAR", "S01IZMN", "S01IDOC", "S01PRICE", "S01CDAT", "S01STAT", "S01UDAT", "ERP_ID",
+                    "S01OSMIK",
+                    "S01MYTR", "S01PICKSIM"
+                };
+            }
 
             foreach (var group in groups)
             {
@@ -360,6 +376,11 @@ namespace NebimToUlustransIntegrator
                             string companyCode = ConfigManager.Instance.CompanyCode;
                             val = !string.IsNullOrEmpty(companyCode) ? companyCode : "EF";
                         }
+                        // S00EC_PLATFORM boşsa varsayılan platform adı gönderilir.
+                        if (field == "S00EC_PLATFORM" && (val == null || val == DBNull.Value || string.IsNullOrEmpty(val.ToString())))
+                        {
+                            val = "kendi web sayfası";
+                        }
                         sb.Append(FormatXmlNodeSmart(field, val, null));
                     }
                 }
@@ -376,6 +397,11 @@ namespace NebimToUlustransIntegrator
                         {
                             string companyCode = ConfigManager.Instance.CompanyCode;
                             val = !string.IsNullOrEmpty(companyCode) ? companyCode : "EF";
+                        }
+                        // S01SIM SP'den gelmez; boşsa varsayılan "1" gönderilir.
+                        if (field == "S01SIM" && (val == null || val == DBNull.Value || string.IsNullOrEmpty(val.ToString())))
+                        {
+                            val = "1";
                         }
                         sb.Append(FormatXmlNodeSmart(field, val, null));
                     }

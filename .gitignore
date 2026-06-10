@@ -9,3 +9,6 @@ tmp/
 *.cache
 *.pdb
 *.lock
+
+# Publish/deploy çıktısı (binary'ler repoya konmaz)
+publish_server/
