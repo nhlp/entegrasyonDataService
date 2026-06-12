@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(dotnet build NebimToUlustransIntegrator.csproj -c Debug --nologo -v quiet 2>&1)"
+    ]
+  }
+}
