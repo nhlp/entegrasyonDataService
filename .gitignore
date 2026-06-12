@@ -12,3 +12,11 @@ tmp/
 
 # Publish/deploy çıktısı (binary'ler repoya konmaz)
 publish_server/
+publish/
+yedekler/
+
+# Sırlar
+secrets.json
+
+# Claude Code yerel ayarları
+.claude/settings.local.json

@@ -12,6 +12,10 @@
     <Compile Remove="UlutransTests\**" />
     <EmbeddedResource Remove="UlutransTests\**" />
     <None Remove="UlutransTests\**" />
+    <Compile Remove="yedekler\**" />
+    <EmbeddedResource Remove="yedekler\**" />
+    <None Remove="yedekler\**" />
+    <Content Remove="yedekler\**" />
   </ItemGroup>
   <ItemGroup>
     <Compile Update="Properties\Settings.Designer.cs">
