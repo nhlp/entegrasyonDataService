@@ -96,7 +96,10 @@ namespace NebimToUlustransIntegrator
             this.btnTogglePassword = new System.Windows.Forms.Button();
             this.btnSaveSettings = new System.Windows.Forms.Button();
             this.autoTimer = new System.Windows.Forms.Timer(this.components);
-            
+            this.pnlHeader = new System.Windows.Forms.Panel();
+            this.lblAppTitle = new System.Windows.Forms.Label();
+            this.lblAppSubtitle = new System.Windows.Forms.Label();
+
             this.tabControl1.SuspendLayout();
             this.tabDashboard.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer)).BeginInit();
@@ -114,6 +117,7 @@ namespace NebimToUlustransIntegrator
             this.pnlLogHeader.SuspendLayout();
             this.statusStrip1.SuspendLayout();
             this.tabSettings.SuspendLayout();
+            this.pnlHeader.SuspendLayout();
             this.SuspendLayout();
             
             // 
@@ -791,9 +795,36 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.btnSaveSettings.Font = new System.Drawing.Font("Segoe UI Semibold", 11F);
             this.btnSaveSettings.Cursor = System.Windows.Forms.Cursors.Hand;
             
-            // 
+            //
+            // pnlHeader
+            //
+            this.pnlHeader.Dock = System.Windows.Forms.DockStyle.Top;
+            this.pnlHeader.Height = 56;
+            this.pnlHeader.BackColor = System.Drawing.Color.FromArgb(28, 42, 68);
+            this.pnlHeader.Controls.Add(this.lblAppSubtitle);
+            this.pnlHeader.Controls.Add(this.lblAppTitle);
+
+            //
+            // lblAppTitle
+            //
+            this.lblAppTitle.Text = "Nebim ↔ Ulustrans WMS Integratör";
+            this.lblAppTitle.Font = new System.Drawing.Font("Segoe UI", 15F, System.Drawing.FontStyle.Bold);
+            this.lblAppTitle.ForeColor = System.Drawing.Color.White;
+            this.lblAppTitle.AutoSize = true;
+            this.lblAppTitle.Location = new System.Drawing.Point(15, 8);
+
+            //
+            // lblAppSubtitle
+            //
+            this.lblAppSubtitle.Text = "Gerçek zamanlı depo senkronizasyonu ve sipariş yönetimi";
+            this.lblAppSubtitle.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Italic);
+            this.lblAppSubtitle.ForeColor = System.Drawing.Color.FromArgb(155, 195, 245);
+            this.lblAppSubtitle.AutoSize = true;
+            this.lblAppSubtitle.Location = new System.Drawing.Point(17, 33);
+
+            //
             // autoTimer
-            // 
+            //
             this.autoTimer.Interval = 3600000;
             
             // 
@@ -803,11 +834,13 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1050, 650);
             this.Controls.Add(this.tabControl1);
+            this.Controls.Add(this.pnlHeader);
             this.Name = "MainForm";
-            this.Text = "Nebim to Ulustrans Integrator";
+            this.Text = "Nebim ↔ Ulustrans WMS Integratör";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            this.MinimumSize = new System.Drawing.Size(900, 500);
-            this.BackColor = System.Drawing.Color.FromArgb(245, 245, 250);
+            this.WindowState = System.Windows.Forms.FormWindowState.Maximized;
+            this.MinimumSize = new System.Drawing.Size(1000, 650);
+            this.BackColor = System.Drawing.Color.FromArgb(240, 242, 248);
             
             this.tabControl1.ResumeLayout(false);
             this.tabDashboard.ResumeLayout(false);
@@ -830,6 +863,7 @@ this.grpOperations.Controls.Add(this.pnlOperations);
             this.statusStrip1.PerformLayout();
             this.tabSettings.ResumeLayout(false);
             this.tabSettings.PerformLayout();
+            this.pnlHeader.ResumeLayout(false);
             this.ResumeLayout(false);
         }
         private System.Windows.Forms.Label lblMovementManual;
@@ -854,5 +888,8 @@ this.grpOperations.Controls.Add(this.pnlOperations);
         private System.Windows.Forms.Label lblServiceInterval;
         private System.Windows.Forms.NumericUpDown nudServiceInterval;
         private System.Windows.Forms.Label lblServiceNote;
+        private System.Windows.Forms.Panel pnlHeader;
+        private System.Windows.Forms.Label lblAppTitle;
+        private System.Windows.Forms.Label lblAppSubtitle;
     }
 }

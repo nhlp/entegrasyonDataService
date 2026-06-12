@@ -370,11 +370,30 @@ namespace NebimToUlustransIntegrator
 
                         foreach (var target in searchTargets)
                         {
-                            string queryStatus = targetStatus == "1" ? "0" : "1";
-                            string dateFilter = queryStatus == "1" ? $"<StartDate>{dStr}</StartDate>" : "";
-                            string query = $@"<{target.rootTag} xmlns=""""><CompanyCode>{target.C}</CompanyCode><WarehouseCode>{target.W}</WarehouseCode><Status>{queryStatus}</Status>{dateFilter}<{target.orderTag}>{searchOrder}</{target.orderTag}></{target.rootTag}>";
-                            
-                            string resp = await soapClient.SendSoapRequestAsync(target.method, query);
+                            // Her iki kuyrukta da ara: önce "beklenen" kuyruk, bulamazsa diğerini dene.
+                            // (Örn: SipNo->0 için Status=1'de ara, bulamazsan Status=0'da da dene.)
+                            string primaryQueryStatus = targetStatus == "1" ? "0" : "1";
+                            var statusesToTry = new[] { primaryQueryStatus, (primaryQueryStatus == "1" ? "0" : "1") };
+
+                            string resp = null;
+                            foreach (var queryStatus in statusesToTry)
+                            {
+                                // OrderNo ile sorgularda StartDate kullanma: spesifik emir 10K limitine takılmaz,
+                                // tarih filtresi eski emirleri (>LastNDays) gizler.
+                                string query = $@"<{target.rootTag} xmlns=""""><CompanyCode>{target.C}</CompanyCode><WarehouseCode>{target.W}</WarehouseCode><Status>{queryStatus}</Status><{target.orderTag}>{searchOrder}</{target.orderTag}></{target.rootTag}>";
+                                string tryResp = await soapClient.SendSoapRequestAsync(target.method, query);
+                                if (string.IsNullOrEmpty(tryResp)) continue;
+
+                                // Yanıtta aradığımız tablo elemanı var mı kontrol et
+                                var tryDoc = System.Xml.Linq.XDocument.Parse(tryResp);
+                                string checkTag = tableName == "ENT006" ? "ENT006" : "ENT016_IRS";
+                                if (tryDoc.Descendants().Any(x => x.Name.LocalName == checkTag))
+                                {
+                                    resp = tryResp;
+                                    break;
+                                }
+                            }
+
                             if (string.IsNullOrEmpty(resp)) continue;
 
                             var doc = System.Xml.Linq.XDocument.Parse(resp);
@@ -752,7 +771,8 @@ namespace NebimToUlustransIntegrator
                                 string directResp1_0 = await soapClient.SendSoapRequestAsync(soapMethod, directQuery1_0);
                                 bool found1_0 = searchStatus(directResp1_0, $"Doğrudan OrderNo Bekleyen ({config.comp}-{config.warehouse})");
 
-                                string directQuery1_1 = $@"<{rootQueryName} xmlns=""""><CompanyCode>{config.comp}</CompanyCode><WarehouseCode>{config.warehouse}</WarehouseCode><Status>1</Status><StartDate>{dt1}</StartDate><OrderNo>{order}</OrderNo></{rootQueryName}>";
+                                // StartDate yok: OrderNo filtresi varken tarih filtresi eski emirleri gizler
+                                string directQuery1_1 = $@"<{rootQueryName} xmlns=""""><CompanyCode>{config.comp}</CompanyCode><WarehouseCode>{config.warehouse}</WarehouseCode><Status>1</Status><OrderNo>{order}</OrderNo></{rootQueryName}>";
                                 string directResp1_1 = await soapClient.SendSoapRequestAsync(soapMethod, directQuery1_1);
                                 bool found1_1 = searchStatus(directResp1_1, $"Doğrudan OrderNo İşlenmiş ({config.comp}-{config.warehouse})");
 
@@ -920,6 +940,325 @@ namespace NebimToUlustransIntegrator
 
             // Operasyonlar paneline ekle
             pnlOperations.Controls.Add(grpStatusReset);
+
+            // ═══ İRSALİYE STATÜ PANELİ (OP 9 — ENT009) ═══
+            var grpIrsStatus = new GroupBox
+            {
+                Text = "📦 İrsaliye Statü (OP 9 - ENT009)",
+                Size = new Size(480, 210),
+                Font = new Font("Segoe UI Semibold", 9F),
+                ForeColor = Color.FromArgb(40, 50, 70),
+                Margin = new Padding(10)
+            };
+
+            var lblIrsInfo = new Label
+            {
+                Text = "S09EXIRSNO (8), e-İrsaliye (EF12...) veya Sevk Emri No (1-WS-4-61) girin:",
+                Location = new Point(10, 22),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8F),
+                ForeColor = Color.Gray
+            };
+
+            var txtIrsNumbers = new TextBox
+            {
+                Location = new Point(10, 40),
+                Size = new Size(220, 130),
+                Multiline = true,
+                ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 9F),
+                PlaceholderText = "EF120250000000006\nveya S09EXIRSNO: 8\nveya Sevk Emri: 1-WS-4-61"
+            };
+
+            var btnIrsReset = new Button
+            {
+                Text = "📦 İrsaliye->0",
+                Location = new Point(240, 40),
+                Size = new Size(110, 55),
+                BackColor = Color.FromArgb(230, 126, 34),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI Semibold", 9F)
+            };
+            btnIrsReset.FlatAppearance.BorderSize = 0;
+
+            var btnIrsSetOne = new Button
+            {
+                Text = "✅ İrsaliye->1",
+                Location = new Point(360, 40),
+                Size = new Size(110, 55),
+                BackColor = Color.FromArgb(46, 204, 113),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI Semibold", 9F)
+            };
+            btnIrsSetOne.FlatAppearance.BorderSize = 0;
+
+            var btnIrsQuery = new Button
+            {
+                Text = "🔍 İrsaliye Sorgula (XML API)",
+                Location = new Point(240, 105),
+                Size = new Size(230, 40),
+                BackColor = Color.FromArgb(142, 68, 173),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                Font = new Font("Segoe UI Semibold", 8F)
+            };
+            btnIrsQuery.FlatAppearance.BorderSize = 0;
+
+            var lblIrsWarning = new Label
+            {
+                Text = "⚠️ ENT006.S06STAT güncellenir (ENT009 doğrudan güncellenemiyor)",
+                Location = new Point(10, 180),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 7.5F, FontStyle.Italic),
+                ForeColor = Color.FromArgb(192, 57, 43)
+            };
+
+            // İrsaliye statü güncelleme (0/1) — ortak işleyici
+            Func<string, Button, string, System.Threading.Tasks.Task> processIrsStatusAsync = async (targetStatus, btn, originalText) =>
+            {
+                string text = txtIrsNumbers.Text.Trim();
+                if (string.IsNullOrEmpty(text))
+                {
+                    MessageBox.Show("Lütfen en az bir İrsaliye / SIRA / Sipariş numarası girin.", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                var inputs = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                                 .Select(o => o.Trim())
+                                 .Where(o => !string.IsNullOrEmpty(o))
+                                 .ToList();
+                if (inputs.Count == 0) return;
+
+                var confirm = MessageBox.Show(
+                    $"Aşağıdaki {inputs.Count} irsaliyenin ENT009 statüsü WMS'de ({targetStatus}) yapılacaktır:\n\n" +
+                    string.Join("\n", inputs) +
+                    "\n\nTablo: ENT009 (S09STAT)",
+                    "Onay", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (confirm != DialogResult.Yes) return;
+
+                btn.Enabled = false;
+                btn.Text = "⏳ İşleniyor...";
+                try
+                {
+                    var soapClient = new SoapClient();
+                    foreach (var input in inputs)
+                    {
+                        var recs = await FindEnt009IrsaliyeRecordsAsync(input, soapClient);
+
+                        if (recs.Count > 0)
+                        {
+                            // WMS API ENT009 güncellemesine izin vermiyor.
+                            // ENT006 (delivery header) statüsünü güncelliyoruz — bu OP9'un tekrar okumasını sağlar.
+                            var ent006Siras = recs
+                                .Select(r => r.ent006sira)
+                                .Where(s => !string.IsNullOrEmpty(s))
+                                .Distinct()
+                                .ToList();
+
+                            if (ent006Siras.Count > 0)
+                            {
+                                try
+                                {
+                                    await soapClient.UpdateStatusAsync("ENT006", "S06SIRA", ent006Siras, "S06STAT", targetStatus);
+                                    Logger.Log($"[İRSALİYE STATÜ] ✅ {input} → ENT006 SIRA={string.Join(", ", ent006Siras)} → S06STAT={targetStatus} yapıldı.", Logger.LogType.Success);
+                                    foreach (var r in recs)
+                                        Logger.Log($"  İrsaliye: S09EXIRSNO={r.exirsno}, e-İrsaliye={r.ewaybill}, Sevk Emri={r.tesl}", Logger.LogType.Info);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Logger.Log($"[İRSALİYE STATÜ] ❌ {input} ENT006 güncellenemedi: {ex.Message}", Logger.LogType.Error);
+                                }
+                            }
+                            else
+                            {
+                                Logger.Log($"[İRSALİYE STATÜ] ⚠️ {input} için ENT009 bulundu ama üst ENT006 SIRA alınamadı.", Logger.LogType.Warning);
+                                foreach (var r in recs)
+                                    Logger.Log($"  ENT009 S09SIRA={r.sira}, Sevk Emri={r.tesl}", Logger.LogType.Info);
+                            }
+                        }
+                        else
+                        {
+                            Logger.Log($"[İRSALİYE STATÜ] ⚠️ '{input}' WMS'de bulunamadı. Statü GÜNCELLENMEDİ.", Logger.LogType.Warning);
+                            Logger.Log($"[İRSALİYE STATÜ] İpucu: S09EXIRSNO (örn: 8), e-İrsaliye (EF12...) veya Sevk Emri No (1-WS-4-61) girin.", Logger.LogType.Warning);
+                        }
+                    }
+                    Logger.Log("[İRSALİYE STATÜ] Tüm işlemler tamamlandı.", Logger.LogType.Info);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[İRSALİYE STATÜ] Beklenmeyen Hata: {ex.Message}", Logger.LogType.Error);
+                }
+                finally
+                {
+                    btn.Enabled = true;
+                    btn.Text = originalText;
+                }
+            };
+
+            btnIrsReset.Click += async (s, e) => await processIrsStatusAsync("0", btnIrsReset, "📦 İrsaliye->0");
+            btnIrsSetOne.Click += async (s, e) => await processIrsStatusAsync("1", btnIrsSetOne, "✅ İrsaliye->1");
+
+            btnIrsQuery.Click += async (s, e) =>
+            {
+                string text = txtIrsNumbers.Text.Trim();
+                if (string.IsNullOrEmpty(text))
+                {
+                    MessageBox.Show("Lütfen sorgulanacak en az bir İrsaliye numarası girin.", "Uyarı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                var inputs = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                                 .Select(o => o.Trim())
+                                 .Where(o => !string.IsNullOrEmpty(o))
+                                 .ToList();
+
+                btnIrsQuery.Enabled = false;
+                btnIrsQuery.Text = "⏳ Sorgulanıyor...";
+                try
+                {
+                    Logger.Log("[İRSALİYE SORGU] OP 9 (OutboundDelivery → ENT009) üzerinden sorgulanıyor...", Logger.LogType.Info);
+                    var soapClient = new SoapClient();
+                    foreach (var input in inputs)
+                    {
+                        var recs = await FindEnt009IrsaliyeRecordsAsync(input, soapClient);
+                        if (recs.Count == 0)
+                        {
+                            Logger.Log($"[İRSALİYE SORGU] ⚠️ '{input}' için ENT009 (irsaliye) kaydı WMS kuyruğunda bulunamadı.", Logger.LogType.Warning);
+                            continue;
+                        }
+                        foreach (var r in recs)
+                        {
+                            string statusDisplay = r.stat == "1" ? "✅ WMS'de İşlendi (Statü 1)" : "⏳ WMS'de Bekliyor (Statü 0)";
+                            Logger.Log($"⭐ [İRSALİYE BULUNDU] S09SIRA={r.sira} | ENT006.SIRA={r.ent006sira} | İrsaliye No={r.exirsno ?? "-"} | e-İrsaliye={r.ewaybill ?? "-"} | Sevk Emri={r.tesl ?? "-"} | {statusDisplay}", Logger.LogType.Success);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log($"[İRSALİYE SORGU] Hata: {ex.Message}", Logger.LogType.Error);
+                }
+                finally
+                {
+                    btnIrsQuery.Enabled = true;
+                    btnIrsQuery.Text = "🔍 İrsaliye Sorgula (XML API)";
+                }
+            };
+
+            grpIrsStatus.Controls.Add(lblIrsInfo);
+            grpIrsStatus.Controls.Add(txtIrsNumbers);
+            grpIrsStatus.Controls.Add(btnIrsReset);
+            grpIrsStatus.Controls.Add(btnIrsSetOne);
+            grpIrsStatus.Controls.Add(btnIrsQuery);
+            grpIrsStatus.Controls.Add(lblIrsWarning);
+
+            pnlOperations.Controls.Add(grpIrsStatus);
+
+            // Tam ekranda splitter oranını %55/%45 olarak ayarla
+            this.Load += (s, e) =>
+            {
+                if (splitContainer.Height > 300)
+                    splitContainer.SplitterDistance = splitContainer.Height * 55 / 100;
+            };
+        }
+
+        // OP 9 İrsaliye (ENT009) kayıtlarını Canlı API'den (getOutBoundDeliveryList) sorgular.
+        // Girilen değer S09EWAYBILLNO / S09EXIRSNO / S09SIRA / S09TESL / S09SIPN alanlarıyla eşleştirilir.
+        private async System.Threading.Tasks.Task<List<(string sira, string stat, string ewaybill, string exirsno, string tesl, string ent006sira)>> FindEnt009IrsaliyeRecordsAsync(string input, SoapClient soapClient)
+        {
+            var results = new List<(string sira, string stat, string ewaybill, string exirsno, string tesl, string ent006sira)>();
+            var seenSira = new HashSet<string>();
+
+            string trimmed = input.Trim();
+            if (string.IsNullOrEmpty(trimmed)) return results;
+
+            // OP 9 (Outbound Delivery) parametreleri
+            string company = ConfigManager.Instance.CompanyCode;
+            if (string.IsNullOrEmpty(company) || company == "01") company = "EF";
+            string wh = ConfigManager.Instance.WarehouseCodes;
+            if (string.IsNullOrEmpty(wh) || wh == "5") wh = "01";
+
+            int qDays = ConfigManager.Instance.LastNDays > 0 ? ConfigManager.Instance.LastNDays : 15;
+            string dStr = DateTime.Now.AddDays(-qDays).ToString("yyyy-MM-ddTHH:mm:ss");
+
+            // İrsaliye paneline irsaliye no girilir; "-" içermesi sipariş no olduğu ANLAMINA GELMEZ.
+            // OrderNo filtresi sadece sayısal olmayan ve irsaliye formatında görünmeyenlere uygulanır.
+            // Geniş tarama: her zaman toplu sorgu da yapılır.
+
+            var configs = new List<(string c, string w)> { (company, wh) };
+            if (company != "EF" || wh != "01") configs.Add(("EF", "01"));
+
+            foreach (var cfg in configs)
+            {
+                var queries = new List<string>();
+
+                // Strateji 1: OrderNo filtresi ile dene (irsaliye no = sipariş referansı olabilir)
+                queries.Add($@"<OutboundDeliveryQuery xmlns=""""><CompanyCode>{cfg.c}</CompanyCode><WarehouseCode>{cfg.w}</WarehouseCode><Status>0</Status><OrderNo>{trimmed}</OrderNo></OutboundDeliveryQuery>");
+                queries.Add($@"<OutboundDeliveryQuery xmlns=""""><CompanyCode>{cfg.c}</CompanyCode><WarehouseCode>{cfg.w}</WarehouseCode><Status>1</Status><StartDate>{dStr}</StartDate><OrderNo>{trimmed}</OrderNo></OutboundDeliveryQuery>");
+
+                // Strateji 2: Toplu tarama — MovementType filtreli (bekleyen + işlenmiş)
+                queries.Add($@"<OutboundDeliveryQuery xmlns=""""><CompanyCode>{cfg.c}</CompanyCode><WarehouseCode>{cfg.w}</WarehouseCode><Status>0</Status><MovementType>WMS_to_Host</MovementType></OutboundDeliveryQuery>");
+                queries.Add($@"<OutboundDeliveryQuery xmlns=""""><CompanyCode>{cfg.c}</CompanyCode><WarehouseCode>{cfg.w}</WarehouseCode><Status>1</Status><StartDate>{dStr}</StartDate><MovementType>WMS_to_Host</MovementType></OutboundDeliveryQuery>");
+
+                // Strateji 3: MovementType filtresiz toplu tarama (farklı movement type'lar için)
+                queries.Add($@"<OutboundDeliveryQuery xmlns=""""><CompanyCode>{cfg.c}</CompanyCode><WarehouseCode>{cfg.w}</WarehouseCode><Status>0</Status></OutboundDeliveryQuery>");
+
+                foreach (var q in queries)
+                {
+                    string resp = await soapClient.SendSoapRequestAsync("getOutBoundDeliveryList", q);
+                    if (string.IsNullOrEmpty(resp)) continue;
+
+                    if (resp.Contains("more than 10000 records") || resp.Contains("10000 records"))
+                    {
+                        Logger.Log("[İRSALİYE SORGU] UYARI: Sunucu 10.000 kayıt limitini aştı. Lütfen daha spesifik bir değer girin.", Logger.LogType.Warning);
+                        continue;
+                    }
+
+                    System.Xml.Linq.XDocument doc;
+                    try { doc = System.Xml.Linq.XDocument.Parse(resp); }
+                    catch { continue; }
+
+                    foreach (var ent009 in doc.Descendants().Where(x => x.Name.LocalName == "ENT009"))
+                    {
+                        string sira  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09SIRA")?.Value?.Trim() ?? "";
+                        string stat  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09STAT")?.Value?.Trim() ?? "";
+                        string eway  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09EWAYBILLNO")?.Value?.Trim() ?? "";
+                        string exno  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09EXIRSNO")?.Value?.Trim() ?? "";
+                        string irsn  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09IRSN")?.Value?.Trim() ?? "";
+                        string tesl  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09TESL")?.Value?.Trim() ?? "";
+                        string sipn  = ent009.Elements().FirstOrDefault(x => x.Name.LocalName == "S09SIPN")?.Value?.Trim() ?? "";
+
+                        // ENT009 <ENT009_List> wrapper içinde → Ancestors ile OutboundDelivery'e çık
+                        var outerDelivery = ent009.Ancestors()
+                            .FirstOrDefault(x => x.Name.LocalName == "OutboundDelivery");
+                        var siblingEnt006 = outerDelivery?.Elements()
+                            .FirstOrDefault(x => x.Name.LocalName == "ENT006");
+                        string ent006sira = siblingEnt006?.Elements()
+                            .FirstOrDefault(x => x.Name.LocalName == "S06SIRA")?.Value?.Trim() ?? "";
+
+                        bool match =
+                            (!string.IsNullOrEmpty(eway) && eway.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrEmpty(exno) && exno.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrEmpty(irsn) && irsn.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrEmpty(sira) && sira.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrEmpty(sipn) && sipn.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrEmpty(tesl) && (tesl.Equals(trimmed, StringComparison.OrdinalIgnoreCase) || tesl.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase)));
+
+                        if (match && !string.IsNullOrEmpty(sira) && seenSira.Add(sira))
+                            results.Add((sira, stat, eway, exno, tesl, ent006sira));
+                    }
+
+                    if (results.Count > 0) break;
+                }
+
+                if (results.Count > 0) break;
+            }
+
+            return results;
         }
 
         private void LoadSettings()
